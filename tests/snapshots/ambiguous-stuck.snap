@@ -1,0 +1,7 @@
+# As above, but both server threads wait back on the single-threaded client: deadlock,
+# although which server thread holds the client's message is not known.
+P 10 client
+P 20 server
+T 10 1 REPLY 10 10 1 reply:20:1 main
+T 20 1 REPLY 10 10 1 reply:10:1 w1
+T 20 2 SEND 10 10 1 send:10:1 w2

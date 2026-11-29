@@ -1,0 +1,172 @@
+/* Host tests for the portable part of blockmap. Build and run with `make test`.
+ * SPDX-License-Identifier: Apache-2.0 */
+#include "../src/model.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures, checks;
+#define CHECK(cond) do { checks++; if (!(cond)) { failures++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+static char *slurp(const char *name)
+{
+    char path[256];
+    snprintf(path, sizeof path, "tests/snapshots/%s", name);
+    FILE *f = fopen(path, "r");
+    if (!f) { printf("cannot open %s\n", path); exit(2); }
+    char *buf = calloc(1, 1 << 16);
+    size_t n = fread(buf, 1, (1 << 16) - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static void load(const char *name, bm_snapshot_t *s, bm_analysis_t *a)
+{
+    char err[160] = "";
+    char *text = slurp(name);
+    bm_snapshot_init(s);
+    if (bm_snapshot_parse(s, text, err, sizeof err) != 0) { printf("%s: %s\n", name, err); exit(2); }
+    free(text);
+    if (bm_analyse(s, a) != 0) exit(2);
+}
+
+static int idx(const bm_snapshot_t *s, int pid, int tid)
+{
+    for (size_t i = 0; i < s->nthreads; i++)
+        if (s->threads[i].pid == pid && s->threads[i].tid == tid) return (int)i;
+    printf("no thread %d-%d\n", pid, tid);
+    exit(2);
+}
+
+static void done(bm_snapshot_t *s, bm_analysis_t *a) { bm_analysis_free(a); bm_snapshot_free(s); }
+
+static void test_clean(void)
+{
+    bm_snapshot_t s; bm_analysis_t a;
+    load("clean.snap", &s, &a);
+    CHECK(s.nprocs == 3 && s.nthreads == 5);
+    CHECK(a.deadlocked_threads == 0 && a.inversions == 0);
+    /* The client waits on the busy worker, never on the idle receive-blocked one. */
+    const bm_node_t *c = &a.nodes[idx(&s, 200, 1)];
+    CHECK(c->ncand == 1 && c->cand[0] == idx(&s, 100, 2) && c->certain);
+    CHECK(strcmp(s.threads[idx(&s, 100, 1)].name, "pool-1") == 0);
+    CHECK(s.threads[idx(&s, 200, 1)].name[0] == '\0');
+    done(&s, &a);
+}
+
+static void test_deadlock2(void)
+{
+    bm_snapshot_t s; bm_analysis_t a; char out[4096];
+    load("deadlock2.snap", &s, &a);
+    /* navd and mapd form the cycle; the hmi ui thread waits on navd and is dragged in. */
+    CHECK(a.deadlocked_threads == 3);
+    CHECK(a.nodes[idx(&s, 300, 1)].deadlock_certain);
+    CHECK(a.nodes[idx(&s, 400, 1)].deadlock_certain);
+    CHECK(a.nodes[idx(&s, 500, 1)].deadlocked && a.nodes[idx(&s, 500, 1)].deadlock_certain);
+    CHECK(!a.nodes[idx(&s, 500, 2)].deadlocked);
+    CHECK(a.inversions == 0);                    /* inside a deadlock the cycle is the finding */
+    /* Waiters are counted once each, even when the chain runs round a cycle. */
+    CHECK(a.nodes[idx(&s, 300, 1)].chain_len == 2);        /* mapd and hmi */
+    CHECK(a.nodes[idx(&s, 400, 1)].chain_len == 2);        /* navd and, through it, hmi */
+    CHECK(a.nodes[idx(&s, 500, 1)].chain_len == 0);
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "DEADLOCK: 3 threads") != NULL);
+    CHECK(strstr(out, "navd/main (300-1)") != NULL);
+    CHECK(bm_render_dot(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "color=red") != NULL && strstr(out, "t0 -> t1") != NULL);
+    done(&s, &a);
+}
+
+static void test_deadlock3(void)
+{
+    bm_snapshot_t s; bm_analysis_t a;
+    load("deadlock3.snap", &s, &a);
+    CHECK(a.deadlocked_threads == 4);
+    CHECK(!a.nodes[idx(&s, 700, 2)].deadlocked);
+    CHECK(a.nodes[idx(&s, 600, 3)].ncand == 1 && a.nodes[idx(&s, 600, 3)].cand[0] == idx(&s, 700, 1));
+    done(&s, &a);
+}
+
+static void test_inversion(void)
+{
+    bm_snapshot_t s; bm_analysis_t a; char out[4096];
+    load("inversion.snap", &s, &a);
+    CHECK(a.deadlocked_threads == 0);
+    CHECK(a.inversions == 1);                    /* gateway (10) behind store (10) is not an inversion */
+    CHECK(a.nodes[idx(&s, 800, 1)].inversion_holder == idx(&s, 1000, 1));
+    CHECK(a.nodes[idx(&s, 1000, 1)].chain_len == 2);
+    CHECK(a.nodes[idx(&s, 900, 1)].chain_len == 1);
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "control/loop (800-1) at prio 50 is stuck behind store/main (1000-1) running at prio 10") != NULL);
+    CHECK(strstr(out, "BOTTLENECK: 2 threads are waiting behind store/main") != NULL);
+    done(&s, &a);
+
+    load("inherit-ok.snap", &s, &a);
+    CHECK(a.inversions == 0 && a.deadlocked_threads == 0);
+    done(&s, &a);
+}
+
+static void test_ambiguous(void)
+{
+    bm_snapshot_t s; bm_analysis_t a; char out[4096];
+    load("ambiguous.snap", &s, &a);
+    CHECK(a.nodes[idx(&s, 10, 1)].ncand == 2 && !a.nodes[idx(&s, 10, 1)].certain);
+    CHECK(a.deadlocked_threads == 0);            /* a running server thread may still reply */
+    CHECK(bm_render_dot(&s, &a, out, sizeof out) > 0 && strstr(out, "style=dashed") != NULL);
+    done(&s, &a);
+
+    load("ambiguous-stuck.snap", &s, &a);
+    CHECK(a.deadlocked_threads == 3);
+    CHECK(!a.nodes[idx(&s, 10, 1)].deadlock_certain);      /* which server thread: inferred */
+    CHECK(!a.nodes[idx(&s, 20, 1)].deadlock_certain);      /* leans on an inferred member */
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0 && strstr(out, "[server thread inferred]") != NULL);
+    done(&s, &a);
+}
+
+static void test_format(void)
+{
+    bm_snapshot_t s, s2; bm_analysis_t a; char out[8192], err[160];
+    load("deadlock3.snap", &s, &a);
+    int n = bm_snapshot_write(&s, out, sizeof out);
+    CHECK(n > 0);
+    bm_snapshot_init(&s2);
+    CHECK(bm_snapshot_parse(&s2, out, err, sizeof err) == 0);
+    CHECK(s2.nthreads == s.nthreads && s2.nprocs == s.nprocs);
+    CHECK(memcmp(s2.threads, s.threads, s.nthreads * sizeof *s.threads) == 0);
+    CHECK(s2.threads[0].addr == 0x1f00);
+    bm_snapshot_free(&s2);
+    CHECK(bm_snapshot_write(&s, out, 10) == -1);           /* too small: reported, not overrun */
+    done(&s, &a);
+
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, "T 1 1 READY 10 10 -1 bogus:1\n", err, sizeof err) == -1);
+    CHECK(strstr(err, "line 1") != NULL && s.nthreads == 0);
+    bm_snapshot_free(&s);
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, "hello\n", err, sizeof err) == -1);
+    CHECK(bm_snapshot_parse(&s, "", err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0 && a.n == 0);            /* empty system */
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    done(&s, &a);
+
+    /* A thread joining itself or a missing thread gets no edge. */
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, "P 5 x\nT 5 1 JOIN 10 10 -1 join:1\nT 5 2 JOIN 10 10 -1 join:9\nT 5 3 MUTEX 10 10 -1 mutex:0:0:abc\n", err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.nodes[0].ncand == 0 && a.nodes[1].ncand == 0 && a.nodes[2].ncand == 0 && a.deadlocked_threads == 0);
+    done(&s, &a);
+}
+
+int main(void)
+{
+    test_clean();
+    test_deadlock2();
+    test_deadlock3();
+    test_inversion();
+    test_ambiguous();
+    test_format();
+    printf("%d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

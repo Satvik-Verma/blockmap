@@ -1,0 +1,7 @@
+# Same shape, but inheritance worked: the servers were boosted to 50.
+P 800 control
+P 900 gateway
+P 1000 store
+T 800 1 REPLY 50 50 -1 reply:900:1 loop
+T 900 1 REPLY 50 10 1 reply:1000:1 main
+T 1000 1 RUNNING 50 10 1 - main

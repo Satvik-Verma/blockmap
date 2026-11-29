@@ -1,0 +1,9 @@
+# A healthy system: a server idle in MsgReceive, a client mid-call to a busy worker.
+P 1 procnto
+P 100 fileserver
+P 200 shell
+T 1 1 READY 0 0 -1 - idle
+T 100 1 RECEIVE 10 10 1 recv:1 pool-1
+T 100 2 RUNNING 10 10 1 - pool-2
+T 200 1 REPLY 10 10 -1 reply:100:1
+T 200 2 NANOSLEEP 10 10 -1 -

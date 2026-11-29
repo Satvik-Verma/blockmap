@@ -1,0 +1,8 @@
+# Three-way cycle through a mutex, a join and a message; a bystander that is fine.
+P 600 a
+P 700 b
+T 600 1 MUTEX 15 15 -1 mutex:600:2:1f00 main
+T 600 2 JOIN 15 15 -1 join:3 worker
+T 600 3 REPLY 15 15 -1 reply:700:1 io
+T 700 1 MUTEX 15 15 1 mutex:600:1:2f00 server
+T 700 2 NANOSLEEP 10 10 -1 - timer

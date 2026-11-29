@@ -1,0 +1,17 @@
+#!/bin/sh
+# Command-line behaviour of the host build: exit codes and output modes.
+set -u
+B=./build/blockmap
+fail=0
+check() { # description, expected status, actual status
+    if [ "$2" != "$3" ]; then echo "FAIL $1: expected exit $2, got $3"; fail=1; fi
+}
+$B -f tests/snapshots/clean.snap >/dev/null;      check "clean system" 0 $?
+$B -f tests/snapshots/deadlock2.snap >/dev/null;  check "deadlock" 1 $?
+$B -f tests/snapshots/inversion.snap >/dev/null;  check "inversion" 1 $?
+$B -f /nonexistent 2>/dev/null;                   check "missing file" 2 $?
+$B 2>/dev/null;                                   check "live mode off QNX" 2 $?
+$B -d -f tests/snapshots/deadlock2.snap | grep -q '^digraph blockmap'; check "dot output" 0 $?
+$B -s -f tests/snapshots/clean.snap | $B -f - >/dev/null; check "raw output round-trips through stdin" 0 $?
+[ $fail = 0 ] && echo "cli: all checks passed"
+exit $fail
