@@ -25,12 +25,19 @@ Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
 
 Exit status 1 when a deadlock or priority inversion is found, so it can run in a test rig.
 
+**Flight recorder:** `blockmap -w 2 -o /data/hangs` watches quietly and saves the snapshot and
+report once for each new deadlock or inversion, so a hang in the field leaves evidence that
+`blockmap -f` can analyse later on any computer.
+
+**Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, without root](docs/TUTORIAL.md).
+
 ## Use
 ```
 blockmap              one report of the running system
 blockmap -w 2         repeat every 2 seconds
 blockmap -d           Graphviz DOT instead of text (blockmap -d | dot -Tsvg > map.svg on a host)
 blockmap -s > snap    save a snapshot; analyse it anywhere with blockmap -f snap
+blockmap -w 2 -o DIR  flight recorder: save each new incident to DIR
 ```
 Run it as root (or with the PROCMGR_AID_XPROCESS_QUERY and _MEM_READ abilities) to see every
 process and mutex owners. Under load, run it above the busy threads: `on -p 60 blockmap`.

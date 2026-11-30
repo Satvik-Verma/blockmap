@@ -23,9 +23,11 @@ SCENES = {
     "inversion":  [("./demo_inversion &", 2.5), ("on -p 60 ./blockmap", 3.0)],
     "inherit":    [("./demo_inversion inherit &", 2.5), ("on -p 60 ./blockmap", 3.0)],
     "bottleneck": [("./demo_bottleneck &", 3.0), ("./blockmap", 3.0)],
+    "recorder":   [("rm -rf /tmp/hangs; mkdir /tmp/hangs; on -p 60 ./blockmap -w 1 -o /tmp/hangs &", 1.5),
+                   ("./demo_mutex &", 3.5), ("ls /tmp/hangs", 1.0), ("./blockmap -f /tmp/hangs/*.snap", 2.5)],
     "system":     [("./blockmap; echo \"exit status $?\"", 3.0), ("./demo_mutex & sleep 1; ./blockmap >/dev/null; echo \"exit status $?\"", 3.5)],
 }
-CLEANUP = "slay -f -Q demo_deadlock demo_mutex demo_inversion demo_bottleneck >/dev/null 2>&1; true"
+CLEANUP = "slay -f -Q demo_deadlock demo_mutex demo_inversion demo_bottleneck blockmap >/dev/null 2>&1; true"
 
 
 def ssh_run(cmd):

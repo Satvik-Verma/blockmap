@@ -42,6 +42,11 @@
       "text": "Six clients, queued behind one slow storage thread: the bottleneck, with how long each one has waited."
     },
     {
+      "id": "recorder",
+      "cast": "recorder",
+      "text": "On a deployed system, run it as a flight recorder. It watches quietly, and the moment a new deadlock appears, it saves the snapshot once. Later, on any computer, the saved file tells the whole story."
+    },
+    {
       "id": "system",
       "cast": "system",
       "text": "On a healthy system it stays quiet, and exits with status zero. With a deadlock, status one, so it can guard a test rig or a watchdog."
