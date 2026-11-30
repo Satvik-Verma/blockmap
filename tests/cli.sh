@@ -17,5 +17,12 @@ w=$(COLUMNS=60 $B -f tests/snapshots/inversion.snap | awk '{ if (length($0) > m)
 [ "$w" -le 60 ]; check "wraps to COLUMNS=60 (widest line $w)" 0 $?
 w=$($B -f tests/snapshots/inversion.snap | awk '{ if (length($0) > m) m = length($0) } END { print m }')
 [ "$w" -gt 60 ]; check "no wrapping into a pipe" 0 $?
+D=$(mktemp -d)
+$B -f tests/snapshots/clean.snap -o "$D" >/dev/null;  check "recorder: nothing saved for a healthy system" 0 $?
+[ -z "$(ls "$D")" ]; check "recorder: directory still empty" 0 $?
+$B -f tests/snapshots/deadlock2.snap -o "$D" | grep -q "deadlocked threads 3, priority inversions 0  saved"; check "recorder: incident line" 0 $?
+[ "$(ls "$D" | wc -l)" = 2 ]; check "recorder: snapshot and report saved" 0 $?
+$B -f "$D"/blockmap-*.snap >/dev/null; check "recorder: saved snapshot analyses again (deadlock)" 1 $?
+rm -r "$D"
 [ $fail = 0 ] && echo "cli: all checks passed"
 exit $fail

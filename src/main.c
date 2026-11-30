@@ -5,6 +5,9 @@
  *   blockmap -s              print the raw snapshot instead of the report (QNX only)
  *   blockmap -f FILE         analyse a saved snapshot (any host)
  *   blockmap -d              output Graphviz DOT instead of text
+ *   blockmap -w SECS -o DIR  flight recorder: watch quietly, and each time a new deadlock or
+ *                            priority inversion appears, save the snapshot and the report in DIR
+ *   blockmap -f FILE -o DIR  the same check, once, on a saved snapshot
  *
  * Exit status: 0 nothing wrong, 1 deadlock or priority inversion found, 2 error.
  * SPDX-License-Identifier: Apache-2.0 */
@@ -14,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 #include <sys/ioctl.h>
 
 #ifdef __QNXNTO__
@@ -98,19 +102,72 @@ static int report(const bm_snapshot_t *s, int dot, int raw)
     return rc;
 }
 
+/* Which threads are in trouble: a fingerprint, so one incident is saved once, not every cycle. */
+static unsigned long incident_id(const bm_snapshot_t *s, const bm_analysis_t *a)
+{
+    unsigned long h = 1469598103u;
+    int any = 0;
+    for (size_t i = 0; i < a->n; i++) {
+        if (!a->nodes[i].deadlocked && a->nodes[i].inversion_holder < 0) continue;
+        any = 1;
+        h = (h ^ (unsigned long)s->threads[i].pid) * 16777619u;
+        h = (h ^ (unsigned long)s->threads[i].tid) * 16777619u;
+    }
+    return any ? (h ? h : 1) : 0;
+}
+
+/* Flight recorder: on a new incident, write DIR/blockmap-<time>.snap and .txt. Returns 1 if saved. */
+static int record_incident(const bm_snapshot_t *s, const char *dir, unsigned long *last)
+{
+    bm_analysis_t a;
+    if (bm_analyse(s, &a) != 0) return -1;
+    unsigned long id = incident_id(s, &a);
+    int saved = 0;
+    if (id && id != *last) {
+        char stamp[32], path[512];
+        time_t now = time(NULL);
+        strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
+        size_t len = 4096 + s->nthreads * 512;
+        char *buf = malloc(len);
+        if (buf) {
+            const char *ext[2] = { "snap", "txt" };
+            for (int k = 0; k < 2; k++) {
+                int n = k == 0 ? bm_snapshot_write(s, buf, len) : bm_render_text(s, &a, buf, len);
+                snprintf(path, sizeof path, "%s/blockmap-%s.%s", dir, stamp, ext[k]);
+                FILE *f = n >= 0 ? fopen(path, "w") : NULL;
+                if (f) { fputs(buf, f); fclose(f); saved = 1; }
+                else fprintf(stderr, "blockmap: cannot write %s\n", path);
+            }
+            free(buf);
+        }
+        if (saved) {
+            char when[32];
+            strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", localtime(&now));
+            printf("%s  deadlocked threads %d, priority inversions %d  saved %s/blockmap-%s.snap and .txt\n",
+                   when, a.deadlocked_threads, a.inversions, dir, stamp);
+            fflush(stdout);
+        }
+    }
+    *last = id;
+    bm_analysis_free(&a);
+    return saved;
+}
+
 int main(int argc, char **argv)
 {
-    const char *file = NULL;
+    const char *file = NULL, *outdir = NULL;
     int dot = 0, raw = 0, watch = 0, c;
+    unsigned long last_incident = 0;
     char err[160] = "";
-    while ((c = getopt(argc, argv, "f:dsw:h")) != -1) {
+    while ((c = getopt(argc, argv, "f:dsw:o:h")) != -1) {
         switch (c) {
         case 'f': file = optarg; break;
         case 'd': dot = 1; break;
         case 's': raw = 1; break;
         case 'w': watch = atoi(optarg); break;
+        case 'o': outdir = optarg; break;
         default:
-            fprintf(stderr, "usage: blockmap [-f snapshot] [-d] [-s] [-w seconds]\n");
+            fprintf(stderr, "usage: blockmap [-f snapshot] [-d] [-s] [-w seconds] [-o dir]\n");
             return c == 'h' ? 0 : 2;
         }
     }
@@ -126,16 +183,21 @@ int main(int argc, char **argv)
             return 2;
         }
         free(text);
-        int rc = report(&s, dot, raw);
+        int rc = outdir ? record_incident(&s, outdir, &last_incident) : report(&s, dot, raw);
         bm_snapshot_free(&s);
-        return rc;
+        return rc < 0 ? 2 : rc;
     }
 #ifdef __QNXNTO__
     for (;;) {
         bm_snapshot_init(&s);
         if (bm_collect(&s, err, sizeof err) != 0) { fprintf(stderr, "blockmap: %s\n", err); bm_snapshot_free(&s); return 2; }
-        if (watch > 0) fputs("\033[H\033[2J", stdout);
-        int rc = report(&s, dot, raw);
+        int rc;
+        if (outdir) {
+            rc = record_incident(&s, outdir, &last_incident);       /* quiet: one line per new incident */
+        } else {
+            if (watch > 0) fputs("\033[H\033[2J", stdout);
+            rc = report(&s, dot, raw);
+        }
         bm_snapshot_free(&s);
         if (watch <= 0) return rc;
         fflush(stdout);
