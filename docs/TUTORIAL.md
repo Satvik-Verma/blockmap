@@ -1,0 +1,212 @@
+# Tutorial: find a deadlock on QNX 8.0 in QEMU, without root
+
+You will boot QNX 8.0 in QEMU on an ordinary Linux machine with no root access, write two
+small QNX programs that deadlock over message passing, see the hang with `pidin`, and then
+find it automatically with `blockmap`. About 30 minutes.
+
+What you learn:
+- building a QEMU image with `mkqnximage`, and running it with user-mode networking (no
+  bridge, no sudo);
+- QNX message passing: `ChannelCreate`, `ConnectAttach`, `MsgSend`, `MsgReceive`, and the
+  SEND-blocked and REPLY-blocked states;
+- how a send cycle deadlocks, and how to read it in `pidin`;
+- how the kernel exposes thread state through `/proc/<pid>/ctl` and `DCMD_PROC_TIDSTATUS`.
+
+Tested on 2026-11-30 with QNX SDP 8.0 (qcc, GCC 12.2.0) on Ubuntu 26.04 under WSL2, QEMU 10.2.
+
+## 1. Get QNX SDP 8.0
+
+QNX SDP 8.0 is free for non-commercial use through QNX Everywhere
+(https://qnx.software/en/developers/get-started/qnx-everywhere). Create a myQNX account,
+accept the non-commercial licence, then install the QNX Software Center and, from it, QNX
+SDP 8.0. This tutorial assumes it is in `~/qnx800`.
+
+Every terminal that builds for QNX needs the environment:
+
+```
+source ~/qnx800/qnxsdp-env.sh
+qcc -V          # lists the targets, e.g. 12.2.0,gcc_ntox86_64 (default)
+```
+
+## 2. Build a QEMU image
+
+`mkqnximage` builds a bootable image in the current (empty) directory. Make an ssh key for
+the image's root login first; `mkqnximage` copies the public half into the image.
+
+```
+mkdir -p ~/qnx-vm/demo && cd ~/qnx-vm/demo
+ssh-keygen -q -t ed25519 -N '' -f ~/qnx-vm/demo-key
+mkqnximage --type=qemu --arch=x86_64 --ssh-ident=$HOME/qnx-vm/demo-key.pub \
+           --secure-procfs=no --hostname=demo --noprompt
+ls output        # ifs.bin (boot image) and disk-qemu.vmdk (disk)
+```
+
+`--secure-procfs=no` leaves `/proc/<pid>` readable by root without extra abilities, which the
+tools below need. (The default is `yes`; on a production image you would grant the
+`PROCMGR_AID_XPROCESS_QUERY` ability to the inspecting tool instead.)
+
+## 3. Run it without root
+
+`mkqnximage --run` starts QEMU with a bridged network, which needs sudo to set up. You can
+skip that and use QEMU's user-mode networking, forwarding the image's ssh port to the host:
+
+```
+qemu-system-x86_64 -cpu max -smp 2 -m 1G \
+  -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
+  -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0,romfile= \
+  -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+  -kernel output/ifs.bin -nographic -serial mon:stdio
+```
+
+Two details that cost time if you miss them:
+- **`-cpu max`**: QNX 8.0 did not boot on QEMU's default CPU model in our tests (it stopped
+  after SeaBIOS with no output). If `/dev/kvm` is writable for you, `--enable-kvm --cpu host`
+  is faster still.
+- **`romfile=`** on the network device: without it QEMU looks for a network boot ROM that a
+  minimal QEMU install may not have, and refuses to start.
+
+After about 30 seconds the console shows `Startup complete`. In another terminal:
+
+```
+ssh -i ~/qnx-vm/demo-key -p 2222 -o StrictHostKeyChecking=no root@127.0.0.1
+```
+
+(Type `Ctrl-a x` in the QEMU console to stop the VM.)
+
+## 4. Write a message-passing deadlock
+
+QNX processes talk by synchronous message passing. A client calls `MsgSend()` and blocks:
+first **SEND-blocked** until the server calls `MsgReceive()`, then **REPLY-blocked** until the
+server calls `MsgReply()`. If a server, while handling a request, sends a message to the
+very client that is waiting for its reply, neither can ever run again.
+
+Save as `deadlock.c`:
+
+```c
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/neutrino.h>
+
+int main(void)
+{
+    int pipefd[2];
+    char buf[16];
+    pipe(pipefd);
+    int ch_nav = ChannelCreate(0);                 /* navd's channel */
+    pid_t navd = getpid();
+    pid_t mapd = fork();
+    if (mapd == 0) {                               /* child: mapd */
+        int ch_map = ChannelCreate(0);
+        write(pipefd[1], &ch_map, sizeof ch_map);  /* tell navd our channel id */
+        int coid = ConnectAttach(0, navd, ch_nav, _NTO_SIDE_CHANNEL, 0);
+        MsgSend(coid, "route?", 7, buf, sizeof buf);   /* waits for navd's reply */
+        return 0;
+    }
+    int ch_map;
+    read(pipefd[0], &ch_map, sizeof ch_map);
+    printf("navd %d, mapd %d\n", navd, mapd);
+    fflush(stdout);                                /* it never exits, so flush now */
+    MsgReceive(ch_nav, buf, sizeof buf, NULL);     /* receive mapd's request... */
+    int coid = ConnectAttach(0, mapd, ch_map, _NTO_SIDE_CHANNEL, 0);
+    MsgSend(coid, "tile?", 6, buf, sizeof buf);    /* ...and, before replying, ask mapd */
+    return 0;
+}
+```
+
+Build it on the host and copy it in:
+
+```
+qcc -Vgcc_ntox86_64 -o deadlock deadlock.c
+scp -i ~/qnx-vm/demo-key -P 2222 deadlock root@127.0.0.1:/data/home/root/
+```
+
+## 5. See it with pidin
+
+On the target:
+
+```
+# cd /data/home/root
+# ./deadlock &
+navd 3657749, mapd 3661846
+# pidin | grep deadlock
+ 3657749   1 ./deadlock                    10r SEND           3661846
+ 3661846   1 ./deadlock                    10r REPLY          3657749
+```
+
+Read it: navd (3657749) is SEND-blocked on mapd, meaning mapd has not received its message;
+mapd is REPLY-blocked on navd, meaning navd received mapd's message and has not replied. Each
+waits for the other. With two processes you can see it at a glance; on a real system with a
+hundred processes you follow these chains by hand.
+
+## 6. Find it automatically with blockmap
+
+`blockmap` does that chase for you. Build it from https://github.com/[CHECK: repository] on
+the host and copy it in:
+
+```
+git clone [CHECK: repository URL] blockmap && cd blockmap
+make qnx
+scp -i ~/qnx-vm/demo-key -P 2222 build/qnx-x86_64/blockmap root@127.0.0.1:/data/home/root/
+```
+
+On the target:
+
+```
+# ./blockmap
+blockmap: 117 threads in 22 processes, 3 waiting on another thread or server
+
+DEADLOCK: 2 threads can never run again
+  deadlock (3657749-1) prio 10  sent, not yet received by deadlock (3661846-1)  for 4.1 s
+  deadlock (3661846-1) prio 10  waiting for a reply from deadlock (3657749-1)  for 4.1 s
+```
+
+Its exit status is 1 when it finds a deadlock or a priority inversion, so it can run in a
+test script. `blockmap -w 2 -o /data/hangs` watches quietly and saves a snapshot each time a
+new deadlock appears; `blockmap -f snapshot` analyses that file later, on any computer.
+
+## 7. How it works: thread state from /proc
+
+Every process has a control file, `/proc/<pid>/ctl`. Opening it and asking
+`DCMD_PROC_TIDSTATUS` returns one thread's status: its state (`STATE_SEND`, `STATE_REPLY`,
+`STATE_MUTEX`...), its effective and real priority, and a `blocked` union that says what it is
+waiting on. For SEND and REPLY that is the server's process id and channel id:
+
+```c
+#include <devctl.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/procfs.h>
+#include <sys/states.h>
+
+int main(int argc, char **argv)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%s/ctl", argv[1]);
+    int fd = open(path, O_RDONLY);
+    procfs_status st;
+    for (int tid = 1;; tid = st.tid + 1) {
+        memset(&st, 0, sizeof st);
+        st.tid = tid;               /* returns this thread, or the next higher one */
+        if (devctl(fd, DCMD_PROC_TIDSTATUS, &st, sizeof st, NULL) != EOK) break;
+        printf("tid %d state %d prio %d", st.tid, st.state, st.priority);
+        if (st.state == STATE_SEND || st.state == STATE_REPLY)
+            printf("  waiting on pid %d chid %d", st.blocked.connect.pid, st.blocked.connect.chid);
+        printf("\n");
+    }
+    return 0;
+}
+```
+
+Three things we found on QNX 8.0 that the documentation does not tell you:
+- `last_chid` in the thread status is deprecated and reads -1, so the kernel no longer says
+  which server thread received a client's message; you get the server process and channel.
+- For a thread blocked on a mutex, `blocked.sync.id` is the address of the mutex's
+  `__owner` word, 4 bytes into the `pthread_mutex_t` (pidin prints the start of the struct).
+- That `__owner` word holds the owning thread id in bits 0-15 and the low 15 bits of the
+  owner's process id in bits 16-30 (bit 31 marks waiters). Reading it from
+  `/proc/<pid>/as` at `blocked.sync.id` tells you who holds the lock.
+
+From here, a deadlock is a set of blocked threads that nothing outside the set can release,
+and that is what blockmap computes.
