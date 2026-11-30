@@ -143,3 +143,31 @@ int bm_render_dot(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, siz
     put(&b, "}\n");
     return b.overflow ? -1 : (int)b.used;
 }
+
+int bm_wrap(const char *in, int width, char *out, size_t outlen)
+{
+    buf_t b = { out, outlen, 0, 0 };
+    const int indent = 6;
+    if (outlen) out[0] = '\0';
+    if (width < 40) width = 40;
+    while (*in) {
+        size_t len = strcspn(in, "\n");
+        const char *line = in;
+        int first = 1;
+        while ((int)len + (first ? 0 : indent) > width) {
+            int room = width - (first ? 0 : indent);
+            int cut = room;
+            while (cut > room / 2 && line[cut] != ' ') cut--;
+            if (line[cut] != ' ') cut = room;                 /* no space: hard cut */
+            put(&b, "%*s%.*s\n", first ? 0 : indent, "", cut, line);
+            line += cut;
+            len -= (size_t)cut;
+            while (len && *line == ' ') { line++; len--; }
+            first = 0;
+        }
+        put(&b, "%*s%.*s", first ? 0 : indent, "", (int)len, line);
+        in = line + len;
+        if (*in == '\n') { put(&b, "\n"); in++; }
+    }
+    return b.overflow ? -1 : (int)b.used;
+}

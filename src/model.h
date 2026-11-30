@@ -79,5 +79,7 @@ void bm_analysis_free(bm_analysis_t *a);
 /* render.c */
 int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, size_t outlen);
 int bm_render_dot(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, size_t outlen);
+/* Wrap lines longer than `width` at a space, continuing with a 6-space indent. */
+int bm_wrap(const char *in, int width, char *out, size_t outlen);
 
 #endif

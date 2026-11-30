@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 
 #ifdef __QNXNTO__
 int bm_collect(bm_snapshot_t *s, char *err, size_t errlen);   /* source_qnx.c */
@@ -37,6 +38,41 @@ static char *slurp(const char *path)
     return buf;
 }
 
+/* Terminal width when stdout is a terminal (COLUMNS wins), else 0: no wrapping in pipes and files. */
+static int term_width(void)
+{
+    const char *c = getenv("COLUMNS");
+    if (c && atoi(c) > 0) return atoi(c);
+    struct winsize ws;
+    if (isatty(STDOUT_FILENO) && ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) return ws.ws_col;
+    return 0;
+}
+
+/* Section headings in colour, on a terminal only, unless NO_COLOR is set (no-color.org). */
+static void put_coloured(const char *text)
+{
+    static const struct { const char *head, *sgr; } H[] = {
+        { "DEADLOCK", "1;31" }, { "PRIORITY INVERSION", "1;33" }, { "BOTTLENECK", "1;35" }, { "WAITING", "1" },
+    };
+    while (*text) {
+        size_t len = strcspn(text, "\n");
+        const char *sgr = NULL;
+        for (size_t k = 0; k < sizeof H / sizeof H[0]; k++)
+            if (strncmp(text, H[k].head, strlen(H[k].head)) == 0) sgr = H[k].sgr;
+        if (sgr) printf("\033[%sm%.*s\033[0m", sgr, (int)len, text);
+        else printf("%.*s", (int)len, text);
+        text += len;
+        if (*text == '\n') { putchar('\n'); text++; }
+    }
+}
+
+static void emit_text(const char *text)
+{
+    const char *nc = getenv("NO_COLOR");
+    if (isatty(STDOUT_FILENO) && !(nc && *nc)) put_coloured(text);
+    else fputs(text, stdout);
+}
+
 static int report(const bm_snapshot_t *s, int dot, int raw)
 {
     size_t outlen = 4096 + s->nthreads * 512;
@@ -51,7 +87,11 @@ static int report(const bm_snapshot_t *s, int dot, int raw)
     }
     if (bm_analyse(s, &a) != 0) { free(out); return 2; }
     int n = dot ? bm_render_dot(s, &a, out, outlen) : bm_render_text(s, &a, out, outlen);
-    if (n >= 0) fputs(out, stdout);
+    int width = dot ? 0 : term_width();
+    char *wrapped = (n >= 0 && width > 0) ? malloc(outlen * 2) : NULL;
+    if (wrapped && bm_wrap(out, width, wrapped, outlen * 2) >= 0) emit_text(wrapped);
+    else if (n >= 0) { if (dot) fputs(out, stdout); else emit_text(out); }
+    free(wrapped);
     int rc = n < 0 ? 2 : (a.deadlocked_threads || a.inversions) ? 1 : 0;
     bm_analysis_free(&a);
     free(out);

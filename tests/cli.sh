@@ -13,5 +13,9 @@ $B -f /nonexistent 2>/dev/null;                   check "missing file" 2 $?
 $B 2>/dev/null;                                   check "live mode off QNX" 2 $?
 $B -d -f tests/snapshots/deadlock2.snap | grep -q '^digraph blockmap'; check "dot output" 0 $?
 $B -s -f tests/snapshots/clean.snap | $B -f - >/dev/null; check "raw output round-trips through stdin" 0 $?
+w=$(COLUMNS=60 $B -f tests/snapshots/inversion.snap | awk '{ if (length($0) > m) m = length($0) } END { print m }')
+[ "$w" -le 60 ]; check "wraps to COLUMNS=60 (widest line $w)" 0 $?
+w=$($B -f tests/snapshots/inversion.snap | awk '{ if (length($0) > m) m = length($0) } END { print m }')
+[ "$w" -gt 60 ]; check "no wrapping into a pipe" 0 $?
 [ $fail = 0 ] && echo "cli: all checks passed"
 exit $fail

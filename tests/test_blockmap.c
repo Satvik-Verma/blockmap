@@ -192,6 +192,17 @@ static void test_inversion_same_process(void)
     done(&s, &a);
 }
 
+static void test_wrap(void)
+{
+    char out[512];
+    CHECK(bm_wrap("short\n", 80, out, sizeof out) > 0 && strcmp(out, "short\n") == 0);
+    CHECK(bm_wrap("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm\nend", 40, out, sizeof out) > 0);
+    CHECK(strcmp(out, "aaaa bbbb cccc dddd eeee ffff gggg hhhh\n      iiii jjjj kkkk llll mmmm\nend") == 0);
+    CHECK(bm_wrap("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 40, out, sizeof out) > 0);
+    CHECK(strncmp(out, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n      xxxxxxxxxx", 57) == 0);   /* no space: hard cut */
+    CHECK(bm_wrap("abc def", 80, out, 4) == -1);                                                  /* too small: reported */
+}
+
 static void test_format(void)
 {
     bm_snapshot_t s, s2; bm_analysis_t a; char out[8192], err[160];
@@ -235,6 +246,7 @@ int main(void)
     test_ambiguous();
     test_qnx_shapes();
     test_inversion_same_process();
+    test_wrap();
     test_format();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

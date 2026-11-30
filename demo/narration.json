@@ -1,0 +1,61 @@
+{
+  "voice": "af_heart",
+  "speed": 1.0,
+  "note": "Kokoro preset voice af_heart (synthetic; not a clone of any real person). Every terminal shot is an unedited recording from tools/rec.py.",
+  "scenes": [
+    {
+      "id": "title",
+      "card": [
+        "blockmap",
+        "who is blocked on whom, on QNX 8.0"
+      ],
+      "text": "This is blockmap. It tells you who is blocked on whom, on a running QNX system."
+    },
+    {
+      "id": "pidin",
+      "cast": "pidin",
+      "text": "When a QNX system hangs, the first question is always: who is waiting for whom? pidin answers one thread at a time. This process is send blocked on that one, and that one is waiting for a reply from the first. On a real system, you follow these chains by hand."
+    },
+    {
+      "id": "deadlock",
+      "cast": "deadlock",
+      "text": "blockmap follows them for you. It reads every thread through the proc file system, builds a wait-for graph, and names the problem. Two servers that call each other: neither can ever run again. It also spots the shell whose read the serial driver is holding."
+    },
+    {
+      "id": "mutex",
+      "cast": "mutex",
+      "text": "The kernel does not say who owns a mutex, so blockmap reads the owner from the waiting process's memory. Two threads took the same locks in opposite order, and main is stuck behind them through a join."
+    },
+    {
+      "id": "inversion",
+      "cast": "inversion",
+      "text": "Priority inversion. A priority fifty control thread waits on a server running at ten, over a fixed priority channel, while a priority thirty logger takes the CPU. blockmap flags it, and says that the server thread was inferred."
+    },
+    {
+      "id": "inherit",
+      "cast": "inherit",
+      "text": "Now the same program, with priority inheritance on. The server runs at fifty, the logger cannot get in its way, and blockmap finds nothing wrong."
+    },
+    {
+      "id": "bottleneck",
+      "cast": "bottleneck",
+      "text": "Six clients, queued behind one slow storage thread: the bottleneck, with how long each one has waited."
+    },
+    {
+      "id": "system",
+      "cast": "system",
+      "text": "On a healthy system it stays quiet, and exits with status zero. With a deadlock, status one, so it can guard a test rig or a watchdog."
+    },
+    {
+      "id": "end",
+      "card": [
+        "blockmap",
+        "C11 for QNX SDP 8.0  \u00b7  builds for x86_64 and aarch64  \u00b7  Apache-2.0",
+        "Recorded on a QNX 8.0 image (x86_64, QEMU)",
+        "Narration is AI-generated"
+      ],
+      "text": "blockmap. Plain C for QNX SDP 8.0, built for x86 and ARM, open source under Apache 2.0.",
+      "speak": "blockmap. Plain C for QNX S D P eight, built for x86 and ARM, open source under Apache two point oh."
+    }
+  ]
+}
