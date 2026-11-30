@@ -25,6 +25,26 @@ static void label(const bm_snapshot_t *s, int i, char *out, size_t len)
     else snprintf(out, len, "%s (%d-%d)", bm_proc_name(s, t->pid), t->pid, t->tid);
 }
 
+static void put_cands(buf_t *b, const bm_snapshot_t *s, const bm_node_t *n, const bm_thread_t *t)
+{
+    char l2[128];
+    if (n->ncand == 0) {
+        put(b, "%s (%d): request held by the server, no thread working on it", bm_proc_name(s, t->on_pid), t->on_pid);
+        return;
+    }
+    if (n->ncand > 1) put(b, "%s (%d), one of %d threads: ", bm_proc_name(s, t->on_pid), t->on_pid, n->ncand);
+    for (int k = 0; k < n->ncand && k < 3; k++) {
+        label(s, n->cand[k], l2, sizeof l2);
+        put(b, "%s%s", k ? ", " : "", n->ncand > 1 ? strchr(l2, '(') : l2);
+    }
+    if (n->ncand > 3) put(b, " and %d more", n->ncand - 3);
+}
+
+static void put_age(buf_t *b, const bm_thread_t *t)
+{
+    if (t->blocked_ms >= 1000) put(b, "  for %d.%d s", t->blocked_ms / 1000, (t->blocked_ms % 1000) / 100);
+}
+
 static const char *why(const bm_thread_t *t)
 {
     switch (t->block) {
@@ -42,8 +62,9 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
     char l1[128], l2[128];
     int waiting = 0;
     if (outlen) out[0] = '\0';
-    for (size_t i = 0; i < a->n; i++) waiting += a->nodes[i].ncand > 0;
-    put(&b, "blockmap: %zu threads in %zu processes, %d waiting on another thread\n", s->nthreads, s->nprocs, waiting);
+    for (size_t i = 0; i < a->n; i++)
+        waiting += a->nodes[i].ncand > 0 || s->threads[i].block == BM_SEND || s->threads[i].block == BM_REPLY;
+    put(&b, "blockmap: %zu threads in %zu processes, %d waiting on another thread or server\n", s->nthreads, s->nprocs, waiting);
 
     if (a->deadlocked_threads) {
         put(&b, "\nDEADLOCK: %d threads can never run again\n", a->deadlocked_threads);
@@ -52,10 +73,8 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
             if (!n->deadlocked) continue;
             label(s, (int)i, l1, sizeof l1);
             put(&b, "  %s prio %d  %s ", l1, s->threads[i].prio, why(&s->threads[i]));
-            for (int k = 0; k < n->ncand; k++) {
-                label(s, n->cand[k], l2, sizeof l2);
-                put(&b, "%s%s", k ? " or " : "", l2);
-            }
+            put_cands(&b, s, n, &s->threads[i]);
+            put_age(&b, &s->threads[i]);
             put(&b, "%s\n", n->deadlock_certain ? "" : "  [server thread inferred]");
         }
     }
@@ -67,8 +86,8 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
             if (n->inversion_holder < 0) continue;
             label(s, (int)i, l1, sizeof l1);
             label(s, n->inversion_holder, l2, sizeof l2);
-            put(&b, "  %s at prio %d is stuck behind %s running at prio %d\n", l1, s->threads[i].prio, l2,
-                s->threads[n->inversion_holder].prio);
+            put(&b, "  %s at prio %d is stuck behind %s, ready to run at prio %d%s\n", l1, s->threads[i].prio, l2,
+                s->threads[n->inversion_holder].prio, n->certain ? "" : "  [server thread inferred]");
         }
     }
 
@@ -76,13 +95,14 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
     int shown = 0;
     for (size_t i = 0; i < a->n; i++) {
         const bm_node_t *n = &a->nodes[i];
-        if (n->ncand == 0 || n->deadlocked) continue;
+        const bm_thread_t *t = &s->threads[i];
+        int msg = t->block == BM_SEND || t->block == BM_REPLY;
+        if (n->deadlocked || (n->ncand == 0 && !msg)) continue;
         label(s, (int)i, l1, sizeof l1);
-        put(&b, "  %s prio %d  %s ", l1, s->threads[i].prio, why(&s->threads[i]));
-        for (int k = 0; k < n->ncand; k++) {
-            label(s, n->cand[k], l2, sizeof l2);
-            put(&b, "%s%s", k ? " or " : "", l2);
-        }
+        put(&b, "  %s prio %d  %s ", l1, t->prio, why(t));
+        if (msg) put_cands(&b, s, n, t);
+        else { label(s, n->cand[0], l2, sizeof l2); put(&b, "%s", l2); }
+        put_age(&b, t);
         put(&b, "\n");
         shown++;
     }

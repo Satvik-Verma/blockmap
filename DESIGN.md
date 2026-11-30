@@ -40,22 +40,29 @@ a snapshot anywhere, so a hang captured on a target can be examined on a laptop.
 The split matters: everything except step 1 is plain C11 with no QNX headers, so it is
 tested on any host from snapshot files (`make test`, AddressSanitizer and UBSan on).
 
-## What is verified and what is not (2026-11-29)
-- Verified on Linux: parsing, graph, deadlock, inversion, chain counting, rendering, the
-  command line. 53 checks plus 7 command-line checks pass.
-- Not verified: anything on QNX. `src/source_qnx.c` has never been compiled; it was written
-  from the public QNX 8.0 docs. The docs do not say how to find a mutex's owner, so mutex
-  waits are collected without an owner until that is worked out on a real system. Whether
-  `last_chid` is good enough to pick the server thread also needs a real system.
+## Facts measured on QNX 8.0 rather than taken from the docs
+- `last_chid` in the thread status is deprecated and reads -1, so the receiving server
+  thread cannot be read from the kernel. blockmap narrows it down instead: not idle in
+  MsgReceive, not an interrupt thread, not itself waiting on the client.
+- For a thread blocked on a mutex, `blocked.sync.id` is the address of the mutex's `__owner`
+  word (pidin prints the mutex 4 bytes lower, at the start of the struct).
+- `__owner` holds the owner as: bit 31 = waiters present, bits 16-30 = owner pid & 0x7fff,
+  bits 0-15 = owner tid (`demos/probe_owner.c`; it matches pidin's pid-tid column). The pid is
+  truncated, so for shared mutexes blockmap matches it against the process list and gives up
+  if two processes match.
+- `nsec_since_block` is filled in (the 8.0 docs page says it is always 0), so reports show
+  how long each thread has been blocked.
+- QNX 8.0 does not boot on QEMU's default CPU model; `-cpu max` (or KVM) works.
 
-## Plan once the QNX toolchain is available
-Day 1: build with `qcc`, boot a QEMU image, run against the stock system, fix the collector.
-Day 2: demo programs in `demos/` (QNX-only C): two servers that call each other (deadlock);
-a three-level call chain over a fixed-priority channel (inversion); a slow server with ten
-clients (bottleneck). Check blockmap's report against `pidin` for each.
-Day 3: mutex owners, thread names, `-w` screen; aarch64 build.
-Day 4: README with build and run steps for QEMU, demo recording, submission text.
-If the toolchain is not there by Dec 3, the entry is dropped rather than submitted untested.
+## What is verified and what is not (2026-11-30)
+- Ran on QNX SDP 8.0, x86_64, QEMU without KVM: the collector, all four demos, a quiet system
+  (nothing reported but a parked shell read), text and DOT output. Transcript in docs/qnx-run.txt.
+- Host tests: 74 checks plus 7 command-line checks, with AddressSanitizer and UBSan.
+- Built for aarch64le, not run there.
+- Not handled yet: condition variables, semaphores and rwlocks are shown as states but not
+  linked to an owner (they have none in the kernel's view); `-w` screen untested over a long run.
+- Thread names need `/proc/<pid>/ctl` opened for writing; if a debugger already has it,
+  names are skipped for that process.
 
 ## Third-party parts
 None. C11 and the QNX system headers only. Licence: Apache-2.0.

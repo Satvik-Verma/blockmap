@@ -84,7 +84,7 @@ static void test_deadlock3(void)
     bm_snapshot_t s; bm_analysis_t a;
     load("deadlock3.snap", &s, &a);
     CHECK(a.deadlocked_threads == 4);
-    CHECK(!a.nodes[idx(&s, 700, 2)].deadlocked);
+    CHECK(!a.nodes[idx(&s, 700, 2)].deadlocked);            /* idle in MsgReceive: not part of it */
     CHECK(a.nodes[idx(&s, 600, 3)].ncand == 1 && a.nodes[idx(&s, 600, 3)].cand[0] == idx(&s, 700, 1));
     done(&s, &a);
 }
@@ -99,7 +99,7 @@ static void test_inversion(void)
     CHECK(a.nodes[idx(&s, 1000, 1)].chain_len == 2);
     CHECK(a.nodes[idx(&s, 900, 1)].chain_len == 1);
     CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
-    CHECK(strstr(out, "control/loop (800-1) at prio 50 is stuck behind store/main (1000-1) running at prio 10") != NULL);
+    CHECK(strstr(out, "control/loop (800-1) at prio 50 is stuck behind store/main (1000-1), ready to run at prio 10") != NULL);
     CHECK(strstr(out, "BOTTLENECK: 2 threads are waiting behind store/main") != NULL);
     done(&s, &a);
 
@@ -112,16 +112,83 @@ static void test_ambiguous(void)
 {
     bm_snapshot_t s; bm_analysis_t a; char out[4096];
     load("ambiguous.snap", &s, &a);
-    CHECK(a.nodes[idx(&s, 10, 1)].ncand == 2 && !a.nodes[idx(&s, 10, 1)].certain);
-    CHECK(a.deadlocked_threads == 0);            /* a running server thread may still reply */
-    CHECK(bm_render_dot(&s, &a, out, sizeof out) > 0 && strstr(out, "style=dashed") != NULL);
+    /* w1 waits on the client, so it cannot be the replier: only w2 is left, and it is running. */
+    CHECK(a.nodes[idx(&s, 10, 1)].ncand == 1 && a.nodes[idx(&s, 10, 1)].cand[0] == idx(&s, 20, 2));
+    CHECK(a.deadlocked_threads == 0);
     done(&s, &a);
+
+    /* Two possible repliers, neither waiting on the client: drawn dashed. */
+    {
+        char err[160];
+        bm_snapshot_init(&s);
+        CHECK(bm_snapshot_parse(&s, "P 10 c\nP 20 srv\nT 10 1 REPLY 10 10 -1 reply:20:1\n"
+                                    "T 20 1 RUNNING 10 10 -1 -\nT 20 2 NANOSLEEP 10 10 -1 -\n", err, sizeof err) == 0);
+        CHECK(bm_analyse(&s, &a) == 0);
+        CHECK(a.nodes[0].ncand == 2 && !a.nodes[0].certain && a.deadlocked_threads == 0);
+        CHECK(bm_render_dot(&s, &a, out, sizeof out) > 0 && strstr(out, "style=dashed") != NULL);
+        done(&s, &a);
+    }
 
     load("ambiguous-stuck.snap", &s, &a);
     CHECK(a.deadlocked_threads == 3);
     CHECK(!a.nodes[idx(&s, 10, 1)].deadlock_certain);      /* which server thread: inferred */
     CHECK(!a.nodes[idx(&s, 20, 1)].deadlock_certain);      /* leans on an inferred member */
     CHECK(bm_render_text(&s, &a, out, sizeof out) > 0 && strstr(out, "[server thread inferred]") != NULL);
+    done(&s, &a);
+}
+
+static void test_qnx_shapes(void)
+{
+    /* Shapes seen on a real QNX 8.0 system: a shell parked on a serial driver whose threads are
+     * idle or interrupt threads, and blocked times. */
+    bm_snapshot_t s; bm_analysis_t a; char out[4096], err[160];
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s,
+        "P 45060 devc-ser8250\nP 57351 ksh\n"
+        "T 45060 1 RECEIVE 10 10 -1 recv:1\nT 45060 2 INTR 254 254 -1 -\nT 45060 3 INTR 254 254 -1 -\n"
+        "T 57351 1 REPLY 10 10 61234 reply:45060:1\n", err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.nodes[3].ncand == 0 && a.deadlocked_threads == 0);
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 61.2 s") != NULL);
+    CHECK(strstr(out, "1 waiting on another thread or server") != NULL);
+    done(&s, &a);
+}
+
+static void test_inversion_same_process(void)
+{
+    /* As captured from demos/demo_inversion.c: the server is in the client's process, so the
+     * kernel only says "process 7"; main joins control, so it cannot be the replier. */
+    bm_snapshot_t s; bm_analysis_t a; char out[4096], err[160];
+    const char *base =
+        "P 7 demo_inversion\n"
+        "T 7 1 JOIN 10 10 2000 join:3 main\n"
+        "T 7 3 REPLY 50 50 2000 reply:7:1 control\n";
+    char text[512];
+    snprintf(text, sizeof text, "%sT 7 2 READY 10 10 0 - server\nT 7 4 RUNNING 30 30 0 - logger\n", base);
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, text, err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.nodes[1].ncand == 2);                                   /* main dropped: it waits on control */
+    CHECK(a.inversions == 1 && a.nodes[1].inversion_holder == 2);
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "demo_inversion/control (7-3) at prio 50 is stuck behind demo_inversion/server (7-2), ready to run at prio 10  [server thread inferred]") != NULL);
+    done(&s, &a);
+
+    /* Inheritance working: the server runs boosted at 50. Nothing to report. */
+    snprintf(text, sizeof text, "%sT 7 2 RUNNING 50 10 0 - server\nT 7 4 READY 30 30 0 - logger\n", base);
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, text, err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.inversions == 0);
+    done(&s, &a);
+
+    /* Lower-priority repliers that are all blocked (none READY): not reported. */
+    snprintf(text, sizeof text, "%sT 7 2 NANOSLEEP 10 10 0 - server\nT 7 4 SEM 30 30 0 - logger\n", base);
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, text, err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.inversions == 0);
     done(&s, &a);
 }
 
@@ -166,6 +233,8 @@ int main(void)
     test_deadlock3();
     test_inversion();
     test_ambiguous();
+    test_qnx_shapes();
+    test_inversion_same_process();
     test_format();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

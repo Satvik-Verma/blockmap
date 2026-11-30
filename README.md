@@ -1,32 +1,56 @@
 # blockmap
 
-Who is blocked on whom, on QNX 8.0: deadlocks, priority inversions and bottlenecks in
-message passing, in one report.
-
-**Status (2026-11-29): the analysis core runs and is tested on Linux from snapshot files.
-The QNX collector is a draft that has not been compiled yet.** See DESIGN.md.
+Who is blocked on whom, on QNX 8.0: deadlocks, priority inversions and bottlenecks across
+message passing, mutexes and joins, in one report.
 
 ```
-$ blockmap
-blockmap: 4 threads in 3 processes, 3 waiting on another thread
+# ./blockmap
+blockmap: 117 threads in 22 processes, 3 waiting on another thread or server
 
-DEADLOCK: 3 threads can never run again
-  navd/main (300-1) prio 20  waiting for a reply from mapd/main (400-1)
-  mapd/main (400-1) prio 20  sent, not yet received by navd/main (300-1)
-  hmi/ui (500-1) prio 30  sent, not yet received by navd/main (300-1)
+DEADLOCK: 2 threads can never run again
+  demo_deadlock/navd (2797590-1) prio 10  sent, not yet received by demo_deadlock/mapd (2809879-1)  for 1.0 s
+  demo_deadlock/mapd (2809879-1) prio 10  waiting for a reply from demo_deadlock/navd (2797590-1)  for 1.0 s
 ```
-(The output above is from the sample snapshot `tests/snapshots/deadlock2.snap`, not yet from a live QNX system.)
+Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
+[docs/qnx-run.txt](docs/qnx-run.txt), unedited.
 
-## Build and test on a host
-```
-make test                                    # unit and command-line tests
-./build/blockmap -f tests/snapshots/inversion.snap
-./build/blockmap -d -f tests/snapshots/deadlock2.snap | dot -Tsvg > map.svg
-```
+## What it finds
+| Finding | Example from the demos |
+|---|---|
+| Deadlock over message passing | two servers that call each other (`demos/demo_deadlock.c`) |
+| Deadlock over mutexes, and threads dragged into it | lock-order reversal, plus `main` joining one of them (`demo_mutex.c`) |
+| Priority inversion | a priority-50 thread waiting on a server at 10 that a priority-30 thread starves, over a fixed-priority channel (`demo_inversion.c`); with `inherit`, the same program reports nothing |
+| Bottleneck | six clients queued behind one slow storage thread (`demo_bottleneck.c`) |
+| Parked requests | a shell whose read is held by the serial driver, with no thread working on it |
 
-## Build for QNX 8.0
-To be written and checked once built: `source qnxsdp-env.sh && make qnx QNX_ARCH=x86_64`,
-then run in a QEMU image.
+Exit status 1 when a deadlock or priority inversion is found, so it can run in a test rig.
+
+## Use
+```
+blockmap              one report of the running system
+blockmap -w 2         repeat every 2 seconds
+blockmap -d           Graphviz DOT instead of text (blockmap -d | dot -Tsvg > map.svg on a host)
+blockmap -s > snap    save a snapshot; analyse it anywhere with blockmap -f snap
+```
+Run it as root (or with the PROCMGR_AID_XPROCESS_QUERY and _MEM_READ abilities) to see every
+process and mutex owners. Under load, run it above the busy threads: `on -p 60 blockmap`.
+
+## How it works
+It reads every thread's state through `/proc/<pid>/ctl` (`DCMD_PROC_TIDSTATUS`), builds a
+wait-for graph and looks for sets of threads that nothing outside the set can release. Details
+and what is measured rather than documented: [DESIGN.md](DESIGN.md).
+
+## Build
+```
+source ~/qnx800/qnxsdp-env.sh
+make qnx                       # build/qnx-x86_64/blockmap
+make qnx QNX_ARCH=aarch64le    # build/qnx-aarch64le/blockmap
+make qnx-demos                 # the four demo programs
+make test                      # host tests of the analysis (any Linux, no QNX needed)
+```
+Try it in QEMU: build an image with `mkqnximage --type=qemu --arch=x86_64 --ssh-ident=<key.pub>
+--secure-procfs=no` in an empty folder, then `tools/vm.sh start` (no root needed: user-mode
+networking with ssh on 127.0.0.1:2222) and `tools/demo.sh`.
 
 ## Licence
-Apache-2.0. No third-party code. Built with an AI coding assistant.
+Apache-2.0. No third-party code. Built with an AI coding assistant (Claude Code).

@@ -1,0 +1,79 @@
+# blockmap on QNX SDP 8.0, x86_64 QEMU image built with mkqnximage, 2026-11-30 10:24 PST
+# Produced by tools/demo.sh; unedited.
+
+################ system
+blockmap: 115 threads in 20 processes, 1 waiting on another thread or server
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 609.2 s
+################ deadlock
+demo_deadlock: navd 2797590, mapd 2809879
+blockmap: 117 threads in 22 processes, 3 waiting on another thread or server
+
+DEADLOCK: 2 threads can never run again
+  demo_deadlock/navd (2797590-1) prio 10  sent, not yet received by demo_deadlock/mapd (2809879-1)  for 1.0 s
+  demo_deadlock/mapd (2809879-1) prio 10  waiting for a reply from demo_deadlock/navd (2797590-1)  for 1.0 s
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 610.5 s
+(blockmap exit 1)
+################ mutex
+demo_mutex: pid 2879510
+blockmap: 118 threads in 21 processes, 4 waiting on another thread or server
+
+DEADLOCK: 3 threads can never run again
+  demo_mutex/main (2879510-1) prio 10  joining demo_mutex/writer (2879510-2)  for 1.0 s
+  demo_mutex/writer (2879510-2) prio 10  waiting for a mutex held by demo_mutex/reader (2879510-3)
+  demo_mutex/reader (2879510-3) prio 10  waiting for a mutex held by demo_mutex/writer (2879510-2)
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 611.8 s
+
+BOTTLENECK: 2 threads are waiting behind demo_mutex/writer (2879510-2)
+(blockmap exit 1)
+################ inversion
+demo_inversion: pid 2957334, fixed-priority channel
+blockmap: 119 threads in 21 processes, 3 waiting on another thread or server
+
+PRIORITY INVERSION: 1
+  demo_inversion/control (2957334-3) at prio 50 is stuck behind demo_inversion/server (2957334-2), ready to run at prio 10  [server thread inferred]
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 614.1 s
+  demo_inversion/main (2957334-1) prio 10  joining demo_inversion/control (2957334-3)  for 2.0 s
+  demo_inversion/control (2957334-3) prio 50  waiting for a reply from demo_inversion (2957334), one of 2 threads: (2957334-2), (2957334-4)  for 2.0 s
+(blockmap exit 1)
+################ inherit
+demo_inversion: pid 3035158, inheriting channel
+blockmap: 119 threads in 21 processes, 3 waiting on another thread or server
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 616.4 s
+  demo_inversion/main (3035158-1) prio 10  joining demo_inversion/control (3035158-3)  for 2.0 s
+  demo_inversion/control (3035158-3) prio 50  waiting for a reply from demo_inversion (3035158), one of 2 threads: (3035158-2), (3035158-4)  for 2.0 s
+(blockmap exit 0)
+################ bottleneck
+demo_bottleneck: clients 3112982, storage 3125271
+blockmap: 123 threads in 22 processes, 7 waiting on another thread or server
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (45060): request held by the server, no thread working on it  for 619.7 s
+  demo_bottleneck/client-1 (3112982-2) prio 10  sent, not yet received by demo_bottleneck/storage (3125271-1)  for 1.0 s
+  demo_bottleneck/client-2 (3112982-3) prio 10  waiting for a reply from demo_bottleneck/storage (3125271-1)  for 3.0 s
+  demo_bottleneck/client-3 (3112982-4) prio 10  sent, not yet received by demo_bottleneck/storage (3125271-1)  for 3.0 s
+  demo_bottleneck/client-4 (3112982-5) prio 10  sent, not yet received by demo_bottleneck/storage (3125271-1)  for 3.0 s
+  demo_bottleneck/client-5 (3112982-6) prio 10  sent, not yet received by demo_bottleneck/storage (3125271-1)  for 3.0 s
+  demo_bottleneck/client-6 (3112982-7) prio 10  sent, not yet received by demo_bottleneck/storage (3125271-1)  for 3.0 s
+
+BOTTLENECK: 6 threads are waiting behind demo_bottleneck/storage (3125271-1)
+(blockmap exit 0)
+
+################ deadlock, Graphviz output (blockmap -d)
+digraph blockmap {
+  rankdir=LR;
+  node [shape=box, fontname="monospace"];
+  t115 [label="demo_deadlock/navd (3194902-1)\nSEND prio 10", color=red, penwidth=2];
+  t115 -> t116 [label="send"];
+  t116 [label="demo_deadlock/mapd (3207191-1)\nREPLY prio 10", color=red, penwidth=2];
+  t116 -> t115 [label="reply"];
+}

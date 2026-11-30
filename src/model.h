@@ -25,7 +25,7 @@ typedef struct {
     char state[16];        /* state name as the kernel reports it, e.g. "REPLY" */
     int prio;              /* effective priority (possibly boosted by inheritance) */
     int real_prio;         /* priority without boosting */
-    int32_t last_chid;     /* last channel this thread received on, -1 if none */
+    int32_t blocked_ms;    /* how long it has been blocked, in ms; -1 if not known */
     bm_block_t block;
     int32_t on_pid;        /* SEND/REPLY: server pid. MUTEX: owner pid (0 = unknown) */
     int32_t on_id;         /* SEND/REPLY/RECEIVE: chid. JOIN: tid. MUTEX: owner tid (0 = unknown) */

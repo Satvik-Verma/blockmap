@@ -1,5 +1,5 @@
-# A client waits on a two-thread server. One server thread waits back on the client (stuck),
-# the other is running, so the client may still be served: not a deadlock.
+# A client waits on a two-thread server. One server thread waits back on the client (so it
+# cannot be the replier), the other is running: the client may still be served.
 P 10 client
 P 20 server
 T 10 1 REPLY 10 10 1 reply:20:1 main

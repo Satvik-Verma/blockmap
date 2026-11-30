@@ -1,7 +1,7 @@
 /* blockmap: snapshot container and its line-based text format.
  *
  *   P <pid> <name>
- *   T <pid> <tid> <STATE> <prio> <real_prio> <last_chid> <blocked> [thread name]
+ *   T <pid> <tid> <STATE> <prio> <real_prio> <blocked_ms> <blocked> [thread name]
  *
  * <blocked> is one of:  -   send:<pid>:<chid>   reply:<pid>:<chid>   recv:<chid>
  *                       join:<tid>   mutex:<owner pid>:<owner tid>:<hex addr>
@@ -33,7 +33,7 @@ bm_thread_t *bm_add_thread(bm_snapshot_t *s)
     }
     bm_thread_t *t = &s->threads[s->nthreads++];
     memset(t, 0, sizeof *t);
-    t->last_chid = -1;
+    t->blocked_ms = -1;
     return t;
 }
 
@@ -94,12 +94,12 @@ int bm_snapshot_parse(bm_snapshot_t *s, const char *text, char *err, size_t errl
             if (sscanf(line + 2, "%ld %n", &pid, &off) < 1 || off == 0 || line[2 + off] == '\0') goto bad;
             if (!bm_add_proc(s, (int32_t)pid, line + 2 + off)) goto oom;
         } else if (line[0] == 'T' && line[1] == ' ') {
-            long pid, tid, last; int prio, real, off = 0;
+            long pid, tid, ms; int prio, real, off = 0;
             char state[16], blocked[64];
-            if (sscanf(line + 2, "%ld %ld %15s %d %d %ld %63s %n", &pid, &tid, state, &prio, &real, &last, blocked, &off) < 7) goto bad;
+            if (sscanf(line + 2, "%ld %ld %15s %d %d %ld %63s %n", &pid, &tid, state, &prio, &real, &ms, blocked, &off) < 7) goto bad;
             bm_thread_t *t = bm_add_thread(s);
             if (!t) goto oom;
-            t->pid = (int32_t)pid; t->tid = (int32_t)tid; t->prio = prio; t->real_prio = real; t->last_chid = (int32_t)last;
+            t->pid = (int32_t)pid; t->tid = (int32_t)tid; t->prio = prio; t->real_prio = real; t->blocked_ms = (int32_t)ms;
             snprintf(t->state, sizeof t->state, "%s", state);
             if (parse_blocked(blocked, t) != 0) { s->nthreads--; goto bad; }
             if (off > 0) snprintf(t->name, sizeof t->name, "%s", line + 2 + off);
@@ -148,7 +148,7 @@ int bm_snapshot_write(const bm_snapshot_t *s, char *out, size_t outlen)
         default: snprintf(b, sizeof b, "-"); break;
         }
         if (emit(out, outlen, &used, "T %d %d %s %d %d %d %s%s%s\n", t->pid, t->tid, t->state, t->prio, t->real_prio,
-                 t->last_chid, b, t->name[0] ? " " : "", t->name)) return -1;
+                 t->blocked_ms, b, t->name[0] ? " " : "", t->name)) return -1;
     }
     return (int)used;
 }

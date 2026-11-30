@@ -3,21 +3,28 @@
  * Edges ("who could unblock this thread"):
  *   JOIN            the joined thread. Certain.
  *   MUTEX           the owner, when the collector could read it. Certain.
- *   SEND / REPLY    the kernel tells us the server (pid, chid) but not which server thread.
- *                   Candidates are that process's threads that last received on chid and are
- *                   not sitting in MsgReceive() again. If no thread has received on chid yet,
- *                   every thread of the server that is not idle in MsgReceive() is a candidate.
- *                   One candidate: certain. Several: the edge is a set of possibilities.
+ *   SEND / REPLY    the kernel tells us the server (pid, chid) but not which server thread
+ *                   (QNX 8.0 deprecated last_chid; it reads -1). Candidates are the server's
+ *                   threads that are not idle in MsgReceive() and not interrupt threads. One
+ *                   candidate: certain. Several: a set of possibilities. None: the server has
+ *                   parked the request (a blocking read, say) and no thread is working on it.
  *
  * Deadlock: the largest set S of waiting threads such that every candidate of every member
  * is itself in S. Nobody outside S can release anyone inside, so S can never run again.
  * This is exact for certain edges and conservative for uncertain ones (a thread is only
  * reported when *all* its possible unblockers are stuck).
  *
+ * A message candidate that is itself waiting (certainly) on the client cannot be the thread
+ * that replies, so it is dropped, unless every candidate is: then that is a deadlock and
+ * all are kept.
+ *
  * Priority inversion: follow certain edges from a waiter to the thread at the end of its
  * chain. If that thread runs at a lower effective priority than the waiter, inheritance did
  * not carry the waiter's priority (a fixed-priority channel, a non-inheriting lock, or a
  * boost that has not happened yet because the client is still SEND-blocked).
+ * With several possible repliers: reported when every one of them runs below the waiter's
+ * priority and at least one is READY (wants the CPU and is not getting it). Had inheritance
+ * worked, the thread holding the message would run at the waiter's priority.
  * SPDX-License-Identifier: Apache-2.0 */
 #include "model.h"
 
@@ -38,14 +45,12 @@ static void add_cand(bm_node_t *n, int idx)
 
 static void server_candidates(const bm_snapshot_t *s, const bm_thread_t *t, bm_node_t *n)
 {
-    for (int pass = 0; pass < 2 && n->ncand == 0; pass++) {
-        for (size_t i = 0; i < s->nthreads; i++) {
-            const bm_thread_t *c = &s->threads[i];
-            if (c->pid != t->on_pid || c == t) continue;
-            if (c->block == BM_RECEIVE) continue;                    /* idle server thread: holds nothing */
-            if (pass == 0 && c->last_chid != t->on_id) continue;     /* first pass: threads that served this channel */
-            add_cand(n, (int)i);
-        }
+    for (size_t i = 0; i < s->nthreads; i++) {
+        const bm_thread_t *c = &s->threads[i];
+        if (c->pid != t->on_pid || c == t) continue;
+        if (c->block == BM_RECEIVE) continue;                 /* idle server thread: holds nothing */
+        if (strcmp(c->state, "INTR") == 0) continue;          /* interrupt thread: not serving clients */
+        add_cand(n, (int)i);
     }
 }
 
@@ -81,6 +86,22 @@ int bm_analyse(const bm_snapshot_t *s, bm_analysis_t *a)
         nd->certain = nd->ncand == 1;
     }
 
+    /* 1b. Drop message candidates that are waiting on the client itself. */
+    for (size_t i = 0; i < n; i++) {
+        bm_node_t *nd = &a->nodes[i];
+        int msg = s->threads[i].block == BM_SEND || s->threads[i].block == BM_REPLY;
+        if (!msg || nd->ncand < 2) continue;
+        int keep[BM_MAX_CAND], nk = 0;
+        for (int k = 0; k < nd->ncand; k++) {
+            const bm_node_t *c = &a->nodes[nd->cand[k]];
+            if (!(c->certain && c->cand[0] == (int)i)) keep[nk++] = nd->cand[k];
+        }
+        if (nk == 0 || nk == nd->ncand) continue;
+        memcpy(nd->cand, keep, (size_t)nk * sizeof keep[0]);
+        nd->ncand = nk;
+        nd->certain = nk == 1;
+    }
+
     /* 2. Deadlock: shrink S until every member's candidates are all inside S. */
     char *in = calloc(n ? n : 1, 1);
     if (!in) { free(a->nodes); a->nodes = NULL; return -1; }
@@ -113,7 +134,17 @@ int bm_analyse(const bm_snapshot_t *s, bm_analysis_t *a)
      *    problem is the cycle, not the priority). */
     for (size_t i = 0; i < n; i++) {
         bm_node_t *nd = &a->nodes[i];
-        if (!nd->certain || nd->deadlocked) continue;
+        if (nd->deadlocked || nd->ncand == 0) continue;
+        if (!nd->certain) {
+            int top = -1, ready = -1;
+            for (int k = 0; k < nd->ncand; k++) {
+                const bm_thread_t *c = &s->threads[nd->cand[k]];
+                if (top < 0 || c->prio > s->threads[top].prio) top = nd->cand[k];
+                if (strcmp(c->state, "READY") == 0) ready = nd->cand[k];
+            }
+            if (ready >= 0 && s->threads[top].prio < s->threads[i].prio) { nd->inversion_holder = ready; a->inversions++; }
+            continue;
+        }
         int cur = nd->cand[0];
         for (size_t hops = 0; hops < n && a->nodes[cur].certain; hops++) cur = a->nodes[cur].cand[0];
         if (s->threads[cur].prio < s->threads[i].prio) { nd->inversion_holder = cur; a->inversions++; }
