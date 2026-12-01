@@ -24,6 +24,7 @@ Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
 | Priority inversion | a priority-50 thread waiting on a server at 10 that a priority-30 thread starves, over a fixed-priority channel (`demo_inversion.c`); with `inherit`, the same program reports nothing |
 | Bottleneck | six clients queued behind one slow storage thread (`demo_bottleneck.c`) |
 | Parked requests | a shell whose read is held by the serial driver, with no thread working on it |
+| A deadlock hidden in a busy system | 24-stage pipeline, 36 client threads, one 3-server cycle: reports exactly the 9 stuck threads and calls the rest slow-but-moving; 186 threads analysed in 0.06 s on emulated QEMU (`demo_stress.c`) |
 
 Exit status 1 when a deadlock or priority inversion is found, so it can run in a test rig.
 

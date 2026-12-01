@@ -28,7 +28,7 @@ clean:
 
 .PHONY: all test qnx clean
 
-DEMOS = demo_deadlock demo_mutex demo_inversion demo_bottleneck probe_owner
+DEMOS = demo_deadlock demo_mutex demo_inversion demo_bottleneck demo_stress probe_owner
 qnx-demos:
 	@mkdir -p build/qnx-$(QNX_ARCH)
 	for d in $(DEMOS); do qcc -Vgcc_nto$(QNX_ARCH) -std=gnu11 -D_QNX_SOURCE -O1 -Wall -Wextra -o build/qnx-$(QNX_ARCH)/$$d demos/$$d.c || exit 1; done

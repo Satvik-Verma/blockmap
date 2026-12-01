@@ -28,7 +28,7 @@ SCENES = {
                    ("./demo_mutex &", 3.5), ("ls /tmp/hangs", 1.0), ("./blockmap -f /tmp/hangs/*.snap", 2.5)],
     "system":     [("./blockmap; echo \"exit status $?\"", 3.0), ("./demo_mutex & sleep 1; ./blockmap >/dev/null; echo \"exit status $?\"", 3.5)],
 }
-CLEANUP = "slay -f -Q demo_deadlock demo_mutex demo_inversion demo_bottleneck blockmap >/dev/null 2>&1; true"
+CLEANUP = "slay -f -Q demo_deadlock demo_mutex demo_inversion demo_bottleneck demo_stress blockmap >/dev/null 2>&1; true"
 
 
 def ssh_run(cmd):

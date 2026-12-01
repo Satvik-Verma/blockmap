@@ -23,6 +23,6 @@ echo "== 3/4 booting (user-mode networking, ssh on 127.0.0.1:${VM_PORT:-2222})"
 tools/vm.sh start
 
 echo "== 4/4 running the demos"
-tools/demo.sh system deadlock mutex inversion inherit bottleneck
+tools/demo.sh system deadlock mutex inversion inherit bottleneck stress
 echo
 echo "Done. The VM is still running: 'tools/vm.sh ssh' for a shell, 'tools/vm.sh stop' to stop it."
