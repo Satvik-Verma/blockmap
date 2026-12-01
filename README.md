@@ -35,7 +35,21 @@ report once for each new deadlock or inversion, so a hang in the field leaves ev
 **Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, with no root on the host machine](docs/TUTORIAL.md).
 
 ## How this differs from QNX's own tools
-QNX already gives you the raw facts; blockmap turns them into a verdict, on the target.
+QNX has good tools for this, and blockmap does not replace them: `pidin`, and in the Momentics
+IDE the System Information views and the System Profiler. What was missing is a verdict that
+works where those cannot reach.
+
+**The case it was built for.** A unit in the field freezes about once a week. The IDE's live
+views need the `qconn` agent on the target and an IP link from a host, and QNX's own `qconn`
+page says not to include it on systems deployed to customers, so nobody can attach when it
+happens. A kernel trace would mean running the instrumented kernel and capturing at the right
+moment. With blockmap, the unit runs `blockmap -w 2 -o /data/hangs` (one scan of 186 threads took 0.06 s, even on
+emulated QEMU). The next time
+it freezes, the snapshot and the report are saved the moment the cycle appears. A technician
+copies one small text file off the unit, and on a laptop, with no QNX target attached,
+`blockmap -f` names the cycle, the threads in it and how long each has waited.
+
+What is different, point by point:
 - **pidin** lists each thread's state and what it is blocked on (a process, a channel, a mutex
   owner). blockmap reads the same kernel data through procfs, follows the chains across
   message passing, mutexes and joins, and names the cycle, the inversion or the bottleneck.
