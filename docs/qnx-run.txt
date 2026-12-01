@@ -136,3 +136,17 @@ digraph blockmap {
   t114 [label="demo_deadlock/mapd (4714519-1)\nREPLY prio 10", color=red, penwidth=2];
   t114 -> t113 [label="reply"];
 }
+
+################ mutex owner self-check and cross-check with pidin (2026-12-01)
+# blockmap -c
+mutex owner decoding: verified (owner decoded as 1388565-2, the thread holding it (waiter 3))
+## pidin -p 1441813 -F "%b %h %J %B"
+tid thread name          STATE          Blocked                     
+  1 main                 JOIN           2                           
+  2 writer               MUTEX          (0x5a23bdf008) 1441813-03 #0
+  3 reader               MUTEX          (0x5a23bdf010) 1441813-02 #0
+## blockmap
+DEADLOCK: 3 threads can never run again
+  demo_mutex/main (1441813-1) prio 10  joining demo_mutex/writer (1441813-2)  for 2.1 s
+  demo_mutex/writer (1441813-2) prio 10  waiting for a mutex held by demo_mutex/reader (1441813-3)  for 2.0 s
+  demo_mutex/reader (1441813-3) prio 10  waiting for a mutex held by demo_mutex/writer (1441813-2)  for 2.0 s

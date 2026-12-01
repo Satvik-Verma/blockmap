@@ -33,7 +33,7 @@ each status: state, effective and real priority, how long it has been blocked
 | REPLY | server pid and channel (the server has received) | to the server's possible repliers |
 | RECEIVE | own channel | none: an idle server thread holds nothing |
 | JOIN | thread id | to that thread (certain) |
-| MUTEX | address of the mutex's owner word | to the owner, read from `/proc/<pid>/as` (certain) |
+| MUTEX | address of the mutex's owner word | to the owner, read from `/proc/<pid>/as` (when the self-check passes) |
 
 Thread names come from `DCMD_PROC_THREADCTL` with `_NTO_TCTL_NAME`. blockmap skips its own
 process.
@@ -73,7 +73,9 @@ report once for each new incident.
 - `last_chid` reads -1 (deprecated).
 - `blocked.sync.id` is the address of the mutex's `__owner` word, 4 bytes into the struct.
 - `__owner` = waiters flag (bit 31), owner pid & 0x7fff (bits 16-30), owner tid (bits 0-15);
-  `demos/probe_owner.c` shows it, and it matches pidin.
+  `demos/probe_owner.c` shows it, and it matches pidin. The layout is undocumented, so every
+  run re-checks it first (`bm_owner_selfcheck` in `src/source_qnx.c`, shown by `blockmap -c`):
+  owners are reported only if blockmap decodes its own test mutex correctly.
 - `nsec_since_block` is filled in.
 - QNX 8.0 does not boot on QEMU's default x86 CPU model; `-cpu max` or KVM works.
 
@@ -81,5 +83,7 @@ report once for each new incident.
 - `tests/test_blockmap.c`: the analysis on hand-written and real-system snapshot shapes
   (93 checks, sanitizers on).
 - `tests/cli.sh`: exit codes, text, DOT, JSON, wrapping, the recorder.
-- On QNX: `tools/demo.sh` runs four programs that create each problem on purpose
-  (`demos/`), plus the same inversion with inheritance on, which must report nothing.
+- On QNX: `tools/demo.sh` runs the five demo programs in `demos/` (deadlock, mutex, inversion,
+  bottleneck, busy system), plus the same inversion with inheritance on, which must report
+  nothing. `blockmap -c` runs the mutex-owner self-check; docs/qnx-run.txt also compares
+  blockmap's owners with pidin's.

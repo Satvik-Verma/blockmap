@@ -23,6 +23,7 @@
 
 #ifdef __QNXNTO__
 int bm_collect(bm_snapshot_t *s, char *err, size_t errlen);   /* source_qnx.c */
+int bm_owner_selfcheck(const char **why);                      /* source_qnx.c */
 #endif
 
 static char *slurp(const char *path)
@@ -195,7 +196,7 @@ int main(int argc, char **argv)
     int dot = 0, raw = 0, json = 0, watch = 0, c;
     unsigned long last_incident = 0;
     char err[160] = "";
-    while ((c = getopt(argc, argv, "f:dsjw:o:h")) != -1) {
+    while ((c = getopt(argc, argv, "f:dsjw:o:ch")) != -1) {
         switch (c) {
         case 'f': file = optarg; break;
         case 'd': dot = 1; break;
@@ -203,8 +204,20 @@ int main(int argc, char **argv)
         case 's': raw = 1; break;
         case 'w': watch = atoi(optarg); break;
         case 'o': outdir = optarg; break;
+        case 'c': {
+#ifdef __QNXNTO__
+            /* Self-check of the undocumented mutex-owner decoding on this system. */
+            const char *why;
+            int r = bm_owner_selfcheck(&why);
+            printf("mutex owner decoding: %s (%s)\n", r == 1 ? "verified" : r == 0 ? "NOT recognised, owners will not be shown" : "not checked", why);
+            return r == 1 ? 0 : 1;
+#else
+            puts("mutex owner decoding: only checked on QNX");
+            return 1;
+#endif
+        }
         default:
-            fprintf(stderr, "usage: blockmap [-f snapshot] [-d | -j | -s] [-w seconds] [-o dir]\n");
+            fprintf(stderr, "usage: blockmap [-f snapshot] [-d | -j | -s] [-w seconds] [-o dir] [-c]\n");
             return c == 'h' ? 0 : 2;
         }
     }

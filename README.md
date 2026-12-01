@@ -32,7 +32,27 @@ Exit status 1 when a deadlock or priority inversion is found, so it can run in a
 report once for each new deadlock or inversion, so a hang in the field leaves evidence that
 `blockmap -f` can analyse later on any computer.
 
-**Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, without root](docs/TUTORIAL.md).
+**Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, with no root on the host machine](docs/TUTORIAL.md).
+
+## How this differs from QNX's own tools
+QNX already gives you the raw facts; blockmap turns them into a verdict, on the target.
+- **pidin** lists each thread's state and what it is blocked on (a process, a channel, a mutex
+  owner). blockmap reads the same kernel data through procfs, follows the chains across
+  message passing, mutexes and joins, and names the cycle, the inversion or the bottleneck.
+  Its mutex owners match pidin's (checked in [docs/qnx-run.txt](docs/qnx-run.txt)).
+- **Momentics IDE, System Information** shows threads and what each is "Blocked on" (Process
+  Information view), live from the target through the `qconn` agent over IP. The 8.0 IDE
+  guide describes reading those views to spot deadlocks, not an automatic cycle check, and the
+  `qconn` page warns not to include it on systems deployed to customers. blockmap is one
+  binary on the target: no IDE, no host connection, no agent; it works over a serial console.
+- **Momentics IDE, System Profiler** finds priority inversions in a kernel event trace (the
+  instrumented kernel plus a capture), by reading the timeline as the 8.0 guide's "Detecting
+  priority inversion" walks through. That shows timing history, which blockmap does not have.
+  blockmap flags an inversion that exists at the moment it looks, with no trace and no
+  instrumented kernel, and is meant to be the first look, with System Profiler for the why.
+- What only blockmap adds: an exit status for test rigs and CI (`1` on a deadlock or
+  inversion), JSON output, a flight recorder that saves each new incident for later, and
+  analysis of a saved snapshot on any computer.
 
 ## Use
 ```
@@ -42,17 +62,25 @@ blockmap -d           Graphviz DOT instead of text (blockmap -d | dot -Tsvg > ma
 blockmap -j           JSON instead of text, for test rigs and CI
 blockmap -s > snap    save a snapshot; analyse it anywhere with blockmap -f snap
 blockmap -w 2 -o DIR  flight recorder: save each new incident to DIR
+blockmap -c           check the mutex-owner decoding on this system
 ```
 Run it as root (or with the PROCMGR_AID_XPROCESS_QUERY and _MEM_READ abilities) to see every
-process and mutex owners. Under load, run it above the busy threads: `on -p 60 blockmap`.
+process and mutex owners. `blockmap -c` checks the mutex-owner decoding on the running system
+(see below). Under load, run it above the busy threads: `on -p 60 blockmap`.
 
 ## How it works
 It reads every thread's state through `/proc/<pid>/ctl` (`DCMD_PROC_TIDSTATUS`), builds a
 wait-for graph and looks for sets of threads that nothing outside the set can release.
+Mutex owners are not in the documented thread status, so blockmap decodes the mutex's owner
+word, a layout QNX does not document (the same owner pidin prints). Before trusting it,
+blockmap checks it on the running system: it blocks one of its own threads on a mutex another
+of its threads holds, and reads it back through the same path it uses for every process. If
+the decoded owner is not the holder, owners are left unknown and blockmap says so;
+message-passing and join chains do not depend on it.
 Diagram, algorithms and what was measured on QNX 8.0 rather than taken from the docs:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design notes: [DESIGN.md](DESIGN.md).
 
-## Try it in five minutes (QEMU, no root)
+## Try it in five minutes (QEMU, no root on the host)
 You need QNX SDP 8.0 (free for non-commercial use through QNX Everywhere) and
 `qemu-system-x86_64` on a Linux host.
 ```
@@ -75,7 +103,7 @@ stops it. Step by step, by hand: [docs/TUTORIAL.md](docs/TUTORIAL.md).
 source ~/qnx800/qnxsdp-env.sh
 make qnx                       # build/qnx-x86_64/blockmap
 make qnx QNX_ARCH=aarch64le    # build/qnx-aarch64le/blockmap
-make qnx-demos                 # the four demo programs
+make qnx-demos                 # the five demo programs (and probe_owner, which prints the owner layout)
 make test                      # host tests of the analysis (any Linux, no QNX needed)
 ```
 Copy `build/qnx-<arch>/blockmap` to any QNX 8.0 target and run it as root.

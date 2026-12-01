@@ -8,6 +8,13 @@
  * encoding is not documented; measured on QNX 8.0 (demos/probe_owner.c): bit 31 = waiters,
  * bits 16-30 = owner pid & 0x7fff, bits 0-15 = owner tid. Needs read access to `as`
  * (root, or the PROCMGR_AID_XPROCESS_MEM_READ ability); without it the owner stays unknown.
+ *
+ * Because that layout is undocumented, blockmap checks it on the running system before trusting
+ * it (owner_selfcheck below): it locks a mutex of its own in one thread, blocks a second thread
+ * on it, and reads the second thread back through exactly the path used for every other
+ * process (DCMD_PROC_TIDSTATUS, blocked.sync.id, /proc/<pid>/as). Only if the decoded owner is
+ * the locking thread are mutex owners reported; otherwise they are left unknown and blockmap
+ * says so. Message-passing and join waits do not depend on it.
  * SPDX-License-Identifier: Apache-2.0 */
 #ifdef __QNXNTO__
 #include "model.h"
@@ -25,6 +32,7 @@
 #include <sys/neutrino.h>
 #include <sys/procfs.h>
 #include <sys/states.h>
+#include <stdint.h>
 
 static const char *state_name(unsigned st)
 {
@@ -50,6 +58,85 @@ static unsigned mutex_owner_bits(int pid, uint64_t owner_addr)
     if (n != (ssize_t)sizeof owner) return 0;
     if (owner == _NTO_SYNC_INITIALIZER || owner == _NTO_SYNC_DESTROYED) return 0;
     return owner & _NTO_SYNC_OWNER_MASK;
+}
+
+/* ---- self-check of the owner decoding (see the top of this file) ---- */
+static pthread_mutex_t sc_mutex = PTHREAD_MUTEX_INITIALIZER;
+static volatile int sc_holder_tid;
+static volatile int sc_release;
+
+static void *sc_holder(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&sc_mutex);
+    sc_holder_tid = gettid();
+    while (!sc_release) usleep(1000);
+    pthread_mutex_unlock(&sc_mutex);
+    return NULL;
+}
+
+static void *sc_waiter(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&sc_mutex);
+    pthread_mutex_unlock(&sc_mutex);
+    return NULL;
+}
+
+static int g_owner_check = -2;                  /* -2 not run, 1 verified, 0 failed, -1 could not run */
+static char g_owner_why[120] = "";
+
+/* 1 if the owner decoding is verified on this system, 0 if it decoded wrongly, -1 if the check
+ * could not run (no permission to read memory, or no thread to test with). Runs once. */
+int bm_owner_selfcheck(const char **why)
+{
+    if (g_owner_check != -2) { if (why) *why = g_owner_why; return g_owner_check; }
+    pthread_t h, w;
+    int waiter_tid = 0;
+    g_owner_check = -1;
+    snprintf(g_owner_why, sizeof g_owner_why, "self-check could not run");
+    if (pthread_create(&h, NULL, sc_holder, NULL) != 0) goto out;
+    for (int i = 0; i < 1000 && !sc_holder_tid; i++) usleep(1000);
+    if (pthread_create(&w, NULL, sc_waiter, NULL) != 0) { sc_release = 1; pthread_join(h, NULL); goto out; }
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/ctl", getpid());
+    int fd = open(path, O_RDONLY);
+    procfs_status st;
+    int seen = 0;
+    for (int i = 0; fd >= 0 && i < 1000 && !seen; i++) {          /* wait for the waiter to block */
+        for (int tid = 1;; tid = st.tid + 1) {
+            memset(&st, 0, sizeof st);
+            st.tid = tid;
+            if (devctl(fd, DCMD_PROC_TIDSTATUS, &st, sizeof st, NULL) != EOK) break;
+            if (st.state == STATE_MUTEX) { seen = 1; waiter_tid = st.tid; break; }
+        }
+        if (!seen) usleep(1000);
+    }
+    if (fd >= 0) close(fd);
+    if (seen) {
+        uint64_t want = (uint64_t)(uintptr_t)&sc_mutex.__owner;
+        unsigned bits = mutex_owner_bits(getpid(), (uint64_t)st.blocked.sync.id);
+        if ((uint64_t)st.blocked.sync.id != want) {
+            g_owner_check = 0;
+            snprintf(g_owner_why, sizeof g_owner_why, "blocked.sync.id is not the mutex's owner word");
+        } else if (bits == 0) {
+            g_owner_check = -1;
+            snprintf(g_owner_why, sizeof g_owner_why, "cannot read process memory (run as root)");
+        } else if ((int)(bits & 0xffffu) == sc_holder_tid && ((bits >> 16) & 0x7fffu) == ((unsigned)getpid() & 0x7fffu)) {
+            g_owner_check = 1;
+            snprintf(g_owner_why, sizeof g_owner_why, "owner decoded as %d-%d, the thread holding it (waiter %d)",
+                     getpid(), (int)(bits & 0xffffu), waiter_tid);
+        } else {
+            g_owner_check = 0;
+            snprintf(g_owner_why, sizeof g_owner_why, "owner word 0x%08x does not decode to %d-%d", bits, getpid(), sc_holder_tid);
+        }
+    }
+    sc_release = 1;
+    pthread_join(h, NULL);
+    pthread_join(w, NULL);
+out:
+    if (why) *why = g_owner_why;
+    return g_owner_check;
 }
 
 static void thread_name(int fd, int tid, char *out, size_t len)
@@ -121,7 +208,8 @@ static int collect_process(bm_snapshot_t *s, int pid)
         case STATE_MUTEX: {
             t->block = BM_MUTEX;
             t->addr = (uint64_t)st.blocked.sync.id - offsetof(struct _sync, __owner);   /* as pidin shows it */
-            unsigned bits = mutex_owner_bits(pid, (uint64_t)st.blocked.sync.id);
+            /* Owners only when the decoding was verified on this system (bm_owner_selfcheck). */
+            unsigned bits = bm_owner_selfcheck(NULL) == 1 ? mutex_owner_bits(pid, (uint64_t)st.blocked.sync.id) : 0;
             t->on_id = (int32_t)(bits & 0xffffu);
             /* Only 15 bits of the owner's pid are kept: the waiter's own process if they match
              * (the usual, non-shared mutex), otherwise resolved after collection. */
@@ -140,6 +228,9 @@ static int collect_process(bm_snapshot_t *s, int pid)
 
 int bm_collect(bm_snapshot_t *s, char *err, size_t errlen)
 {
+    const char *why;
+    if (bm_owner_selfcheck(&why) == 0)       /* once per run; silent when verified */
+        fprintf(stderr, "blockmap: mutex owners not shown: the owner layout on this system is not the one blockmap knows (%s)\n", why);
     DIR *d = opendir("/proc");
     if (!d) { snprintf(err, errlen, "cannot open /proc: %s", strerror(errno)); return -1; }
     struct dirent *e;

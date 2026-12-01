@@ -1,8 +1,9 @@
-# Tutorial: find a deadlock on QNX 8.0 in QEMU, without root
+# Tutorial: find a deadlock on QNX 8.0 in QEMU, with no root on the host machine
 
-You will boot QNX 8.0 in QEMU on an ordinary Linux machine with no root access, write two
+You will boot QNX 8.0 in QEMU on an ordinary Linux machine where you have no root (sudo) access, write two
 small QNX programs that deadlock over message passing, see the hang with `pidin`, and then
-find it automatically with `blockmap`. About 30 minutes.
+find it automatically with `blockmap`. About 30 minutes. Inside the VM you log in as the QNX
+target's own root user; that is root on the emulated system only, never on your machine.
 
 What you learn:
 - building a QEMU image with `mkqnximage`, and running it with user-mode networking (no
@@ -45,7 +46,7 @@ ls output        # ifs.bin (boot image) and disk-qemu.vmdk (disk)
 tools below need. (The default is `yes`; on a production image you would grant the
 `PROCMGR_AID_XPROCESS_QUERY` ability to the inspecting tool instead.)
 
-## 3. Run it without root
+## 3. Run it without root on the host
 
 `mkqnximage --run` starts QEMU with a bridged network, which needs sudo to set up. You can
 skip that and use QEMU's user-mode networking, forwarding the image's ssh port to the host:

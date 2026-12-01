@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the QNX 8.0 QEMU image without root: user-mode networking, ssh forwarded to
+# Runs the QNX 8.0 QEMU image with no root on the host: user-mode networking, ssh forwarded to
 # 127.0.0.1:2222. (QNX's own `mkqnximage --run` wants a bridged network set up with sudo.)
 #   tools/vm.sh start | stop | status | ssh [command...] | push <file>... (to /data/home/root)
 # Defaults live inside this checkout (vm/image, vm/key; tools/quickstart.sh creates them).
