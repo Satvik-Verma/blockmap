@@ -1,5 +1,7 @@
 # blockmap
 
+![test](https://github.com/Satvik-Verma/blockmap/actions/workflows/test.yml/badge.svg)
+
 Who is blocked on whom, on QNX 8.0: deadlocks, priority inversions and bottlenecks across
 message passing, mutexes and joins, in one report.
 
@@ -34,8 +36,9 @@ report once for each new deadlock or inversion, so a hang in the field leaves ev
 ## Use
 ```
 blockmap              one report of the running system
-blockmap -w 2         repeat every 2 seconds
+blockmap -w 2         live view: redraw every 2 s, longest waits first, new waits marked
 blockmap -d           Graphviz DOT instead of text (blockmap -d | dot -Tsvg > map.svg on a host)
+blockmap -j           JSON instead of text, for test rigs and CI
 blockmap -s > snap    save a snapshot; analyse it anywhere with blockmap -f snap
 blockmap -w 2 -o DIR  flight recorder: save each new incident to DIR
 ```
@@ -44,8 +47,9 @@ process and mutex owners. Under load, run it above the busy threads: `on -p 60 b
 
 ## How it works
 It reads every thread's state through `/proc/<pid>/ctl` (`DCMD_PROC_TIDSTATUS`), builds a
-wait-for graph and looks for sets of threads that nothing outside the set can release. Details
-and what is measured rather than documented: [DESIGN.md](DESIGN.md).
+wait-for graph and looks for sets of threads that nothing outside the set can release.
+Diagram, algorithms and what was measured on QNX 8.0 rather than taken from the docs:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design notes: [DESIGN.md](DESIGN.md).
 
 ## Try it in five minutes (QEMU, no root)
 You need QNX SDP 8.0 (free for non-commercial use through QNX Everywhere) and

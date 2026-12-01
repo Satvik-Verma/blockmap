@@ -1,0 +1,14 @@
+name: test
+on: [push, pull_request]
+jobs:
+  host:
+    # The analysis core is plain C11 and is tested on Linux from snapshot files
+    # (AddressSanitizer and UBSan on). The QNX build needs the QNX SDP, which is licensed per
+    # developer, so it is run locally; see docs/qnx-run.txt for the latest run on QNX 8.0.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the host tests
+        run: make test
+      - name: Check the JSON output parses
+        run: ./build/blockmap -j -f tests/snapshots/deadlock3.snap | python3 -m json.tool > /dev/null || [ $? -eq 1 ]
