@@ -140,11 +140,11 @@ hundred processes you follow these chains by hand.
 
 ## 6. Find it automatically with blockmap
 
-`blockmap` does that chase for you. Build it from https://github.com/[CHECK: repository] on
+`blockmap` does that chase for you. Build it from https://github.com/Satvik-Verma/blockmap on
 the host and copy it in:
 
 ```
-git clone [CHECK: repository URL] blockmap && cd blockmap
+git clone https://github.com/Satvik-Verma/blockmap.git && cd blockmap
 make qnx
 scp -i ~/qnx-vm/demo-key -P 2222 build/qnx-x86_64/blockmap root@127.0.0.1:/data/home/root/
 ```

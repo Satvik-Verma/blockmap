@@ -1,3 +1,4 @@
 build/
 demo/out/
 demo/tts-cache/
+__pycache__/
