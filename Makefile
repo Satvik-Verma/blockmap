@@ -2,7 +2,7 @@
 # `make` builds a blockmap that analyses saved snapshots with -f.
 # QNX build: `make qnx` after sourcing the SDP 8.0 environment (qnxsdp-env.sh).
 CFLAGS ?= -std=c11 -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -D_POSIX_C_SOURCE=200809L
-CORE = src/snapshot.c src/graph.c src/render.c
+CORE = src/snapshot.c src/graph.c src/render.c src/watch.c
 QNX_ARCH ?= x86_64
 
 all: build/blockmap

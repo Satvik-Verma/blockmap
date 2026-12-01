@@ -53,6 +53,10 @@ static int term_width(void)
     return 0;
 }
 
+static bm_wait_key_t g_prev[4096];
+static size_t g_nprev;
+static int g_watch;     /* live view: redraw in place, so every line must clear its own tail */
+
 /* Section headings in colour, on a terminal only, unless NO_COLOR is set (no-color.org). */
 static void put_coloured(const char *text)
 {
@@ -67,14 +71,14 @@ static void put_coloured(const char *text)
         if (sgr) printf("\033[%sm%.*s\033[0m", sgr, (int)len, text);
         else printf("%.*s", (int)len, text);
         text += len;
-        if (*text == '\n') { putchar('\n'); text++; }
+        if (*text == '\n') { fputs(g_watch ? "\033[K\n" : "\n", stdout); text++; }
     }
 }
 
 static void emit_text(const char *text)
 {
     const char *nc = getenv("NO_COLOR");
-    if (isatty(STDOUT_FILENO) && !(nc && *nc)) put_coloured(text);
+    if ((isatty(STDOUT_FILENO) && !(nc && *nc)) || g_watch) put_coloured(text);
     else fputs(text, stdout);
 }
 
@@ -91,8 +95,13 @@ static int report(const bm_snapshot_t *s, int dot, int raw, int json)
         return n < 0 ? 2 : 0;
     }
     if (bm_analyse(s, &a) != 0) { free(out); return 2; }
+    if (g_watch) {
+        if (g_nprev) bm_mark_fresh(s, &a, g_prev, g_nprev);   /* nothing is NEW on the first screen */
+        g_nprev = bm_wait_keys(s, &a, g_prev, sizeof g_prev / sizeof g_prev[0]);
+    }
     int n = json ? bm_render_json(s, &a, out, outlen) : dot ? bm_render_dot(s, &a, out, outlen) : bm_render_text(s, &a, out, outlen);
     int width = (dot || json) ? 0 : term_width();
+    if (width > 1) width -= 1;          /* a line that exactly fills the screen makes some terminals wrap early */
     char *wrapped = (n >= 0 && width > 0) ? malloc(outlen * 2) : NULL;
     if (wrapped && bm_wrap(out, width, wrapped, outlen * 2) >= 0) emit_text(wrapped);
     else if (n >= 0) { if (dot || json) fputs(out, stdout); else emit_text(out); }
@@ -190,6 +199,7 @@ int main(int argc, char **argv)
         return rc < 0 ? 2 : rc;
     }
 #ifdef __QNXNTO__
+    if (watch > 0 && !outdir && !dot && !json && !raw) fputs("\033[2J", stdout);
     for (;;) {
         bm_snapshot_init(&s);
         if (bm_collect(&s, err, sizeof err) != 0) { fprintf(stderr, "blockmap: %s\n", err); bm_snapshot_free(&s); return 2; }
@@ -197,8 +207,16 @@ int main(int argc, char **argv)
         if (outdir) {
             rc = record_incident(&s, outdir, &last_incident);       /* quiet: one line per new incident */
         } else {
-            if (watch > 0) fputs("\033[H\033[2J", stdout);
+            if (watch > 0 && !dot && !json && !raw) {
+                char now[16];
+                time_t t = time(NULL);
+                strftime(now, sizeof now, "%H:%M:%S", localtime(&t));
+                g_watch = 1;
+                /* Home the cursor and redraw in place, then clear what is left: no flicker. */
+                printf("\033[H\033[7m blockmap  %s  refresh %d s  Ctrl-C to stop \033[0m\033[K\n", now, watch);
+            }
             rc = report(&s, dot, raw, json);
+            if (watch > 0 && !dot && !json && !raw) fputs("\033[J", stdout);
         }
         bm_snapshot_free(&s);
         if (watch <= 0) return rc;

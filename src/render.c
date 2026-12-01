@@ -75,6 +75,7 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
             put(&b, "  %s prio %d  %s ", l1, s->threads[i].prio, why(&s->threads[i]));
             put_cands(&b, s, n, &s->threads[i]);
             put_age(&b, &s->threads[i]);
+            if (n->fresh) put(&b, "  NEW");
             put(&b, "%s\n", n->deadlock_certain ? "" : "  [server thread inferred]");
         }
     }
@@ -93,16 +94,29 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
 
     put(&b, "\nWAITING\n");
     int shown = 0;
-    for (size_t i = 0; i < a->n; i++) {
+    /* Longest-blocked first: the thread stuck the longest is usually the story. */
+    int order[4096];
+    int no = 0;
+    for (size_t i = 0; i < a->n && no < 4096; i++) {
         const bm_node_t *n = &a->nodes[i];
         const bm_thread_t *t = &s->threads[i];
         int msg = t->block == BM_SEND || t->block == BM_REPLY;
         if (n->deadlocked || (n->ncand == 0 && !msg)) continue;
-        label(s, (int)i, l1, sizeof l1);
+        int j = no++;
+        while (j > 0 && s->threads[order[j - 1]].blocked_ms < t->blocked_ms) { order[j] = order[j - 1]; j--; }
+        order[j] = (int)i;
+    }
+    for (int o = 0; o < no; o++) {
+        int i = order[o];
+        const bm_node_t *n = &a->nodes[i];
+        const bm_thread_t *t = &s->threads[i];
+        int msg = t->block == BM_SEND || t->block == BM_REPLY;
+        label(s, i, l1, sizeof l1);
         put(&b, "  %s prio %d  %s ", l1, t->prio, why(t));
         if (msg) put_cands(&b, s, n, t);
         else { label(s, n->cand[0], l2, sizeof l2); put(&b, "%s", l2); }
         put_age(&b, t);
+        if (n->fresh) put(&b, "  NEW");
         put(&b, "\n");
         shown++;
     }

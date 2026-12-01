@@ -218,6 +218,30 @@ static void test_wrap(void)
     CHECK(bm_wrap("abc def", 80, out, 4) == -1);                                                  /* too small: reported */
 }
 
+static void test_fresh(void)
+{
+    bm_snapshot_t s; bm_analysis_t a; char out[4096];
+    bm_wait_key_t prev[64];
+    load("bottleneck-like.snap", &s, &a);
+    size_t n = bm_wait_keys(&s, &a, prev, 64);
+    CHECK(n == 3);
+    bm_analysis_free(&a); bm_snapshot_free(&s);
+    /* Next refresh: one more client queued, the others unchanged. */
+    char err[160];
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, "P 1 srv\nP 2 cli\nT 1 1 NANOSLEEP 10 10 900 - worker\n"
+        "T 2 1 REPLY 10 10 3000 reply:1:1 c1\nT 2 2 SEND 10 10 2000 send:1:1 c2\nT 2 3 SEND 10 10 1000 send:1:1 c3\n"
+        "T 2 4 SEND 10 10 100 send:1:1 c4\n", err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    bm_mark_fresh(&s, &a, prev, n);
+    CHECK(!a.nodes[1].fresh && !a.nodes[2].fresh && !a.nodes[3].fresh && a.nodes[4].fresh);
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "cli/c4 (2-4) prio 10  sent, not yet received by srv/worker (1-1)  NEW") != NULL);
+    /* Longest-blocked first in WAITING. */
+    CHECK(strstr(out, "cli/c1") < strstr(out, "cli/c2") && strstr(out, "cli/c3") < strstr(out, "cli/c4"));
+    done(&s, &a);
+}
+
 static void test_format(void)
 {
     bm_snapshot_t s, s2; bm_analysis_t a; char out[8192], err[160];
@@ -262,6 +286,7 @@ int main(void)
     test_qnx_shapes();
     test_inversion_same_process();
     test_wrap();
+    test_fresh();
     test_format();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

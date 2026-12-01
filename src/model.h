@@ -54,6 +54,7 @@ typedef struct {
     int deadlock_certain;      /* 1 when that conclusion used only certain edges */
     int inversion_holder;      /* index of the lower-priority thread it is stuck behind, or -1 */
     int chain_len;             /* number of waiters stacked behind this thread, transitively */
+    int fresh;                 /* watch mode: this wait was not there at the previous refresh */
 } bm_node_t;
 
 typedef struct {
@@ -75,6 +76,11 @@ int bm_snapshot_write(const bm_snapshot_t *s, char *out, size_t outlen);
 /* graph.c */
 int bm_analyse(const bm_snapshot_t *s, bm_analysis_t *a);
 void bm_analysis_free(bm_analysis_t *a);
+
+/* watch.c: mark waits that are new since the previous refresh */
+typedef struct { int32_t pid, tid, on_pid, on_id; int block; } bm_wait_key_t;
+size_t bm_wait_keys(const bm_snapshot_t *s, const bm_analysis_t *a, bm_wait_key_t *keys, size_t max);
+void bm_mark_fresh(const bm_snapshot_t *s, bm_analysis_t *a, const bm_wait_key_t *prev, size_t nprev);
 
 /* render.c */
 int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, size_t outlen);
