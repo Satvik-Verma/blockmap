@@ -14,12 +14,12 @@
     {
       "id": "pidin",
       "cast": "pidin",
-      "text": "When a QNX system hangs, the first question is always: who is waiting for whom? pidin answers one thread at a time. This process is send blocked on that one, and that one is waiting for a reply from the first. On a real system, you follow these chains by hand."
+      "text": "A controller in the field stops responding. Nothing crashed, there is no core dump, and the watchdog is about to reboot it. The question is: who is waiting for whom? pidin answers one thread at a time, and you follow the chain by hand."
     },
     {
       "id": "deadlock",
       "cast": "deadlock",
-      "text": "blockmap follows them for you. It reads every thread through the proc file system, builds a wait-for graph, and names the problem. Two servers that call each other: neither can ever run again. It also spots the shell whose read the serial driver is holding."
+      "text": "blockmap follows it for you. It reads every thread through the proc file system, builds a wait-for graph, and names the problem. Two servers that call each other: neither can ever run again."
     },
     {
       "id": "mutex",
@@ -34,12 +34,17 @@
     {
       "id": "inherit",
       "cast": "inherit",
-      "text": "Now the same program, with priority inheritance on. The server runs at fifty, the logger cannot get in its way, and blockmap finds nothing wrong."
+      "text": "The same program with priority inheritance on: the server runs at fifty, and blockmap finds nothing wrong."
     },
     {
-      "id": "bottleneck",
-      "cast": "bottleneck",
-      "text": "Six clients, queued behind one slow storage thread: the bottleneck, with how long each one has waited."
+      "id": "live",
+      "cast": "live",
+      "text": "Live, it redraws every second, longest waits first, and marks what is new. Here a slow storage server builds a queue."
+    },
+    {
+      "id": "stress",
+      "cast": "stress",
+      "text": "On a busy system: twenty four pipeline stages, thirty six client threads, one hidden cycle. blockmap reports exactly the nine stuck threads, tells them apart from traffic that is slow but moving, and takes six hundredths of a second."
     },
     {
       "id": "recorder",
@@ -49,7 +54,7 @@
     {
       "id": "system",
       "cast": "system",
-      "text": "On a healthy system it stays quiet, and exits with status zero. With a deadlock, status one, so it can guard a test rig or a watchdog."
+      "text": "On a healthy system it stays quiet and exits with status zero; with a deadlock, status one. With minus j it prints JSON, so it can guard a test rig."
     },
     {
       "id": "end",

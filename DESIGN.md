@@ -55,10 +55,10 @@ tested on any host from snapshot files (`make test`, AddressSanitizer and UBSan 
 - QNX 8.0 does not boot on QEMU's default CPU model; `-cpu max` (or KVM) works.
 
 ## What is verified and what is not (2026-11-30)
-- Ran on QNX SDP 8.0, x86_64, QEMU without KVM: the collector, all four demos, a quiet system
+- Ran on QNX SDP 8.0, x86_64, QEMU without KVM: the collector, all five demos (including a 186-thread busy system), the live view, a quiet system
   (nothing reported but a parked shell read), text and DOT output. Transcript in docs/qnx-run.txt.
-- Host tests: 74 checks plus 7 command-line checks, with AddressSanitizer and UBSan.
-- Built for aarch64le, not run there.
+- Host tests: 93 checks plus 23 command-line checks, with AddressSanitizer and UBSan, run by GitHub on every push.
+- Built for aarch64le, not run there: QNX's QEMU board support for ARM is a separate package.
 - Not handled yet: condition variables, semaphores and rwlocks are shown as states but not
   linked to an owner (they have none in the kernel's view); `-w` screen untested over a long run.
 - Thread names need `/proc/<pid>/ctl` opened for writing; if a debugger already has it,

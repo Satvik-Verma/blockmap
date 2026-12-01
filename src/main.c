@@ -82,6 +82,32 @@ static void emit_text(const char *text)
     else fputs(text, stdout);
 }
 
+/* Terminal height, for the live view (LINES wins). 0 when unknown. */
+static int term_height(void)
+{
+    const char *l = getenv("LINES");
+    if (l && atoi(l) > 0) return atoi(l);
+    struct winsize ws;
+    if (isatty(STDOUT_FILENO) && ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0) return ws.ws_row;
+    return 0;
+}
+
+/* Live view: keep the report on one screen (the header line is already printed). */
+static void fit_height(char *text, int rows)
+{
+    if (rows < 6) return;
+    int keep = rows - 4, lines = 0;     /* header, the "more" line, and the prompt that follows Ctrl-C */
+    for (char *p = text; *p; p++) {
+        if (*p != '\n') continue;
+        if (++lines == keep) {
+            int more = 0;
+            for (char *q = p + 1; *q; q++) more += *q == '\n';
+            if (more > 0) sprintf(p + 1, "  ... %d more lines (make the window taller, or run blockmap without -w)\n", more);
+            return;
+        }
+    }
+}
+
 static int report(const bm_snapshot_t *s, int dot, int raw, int json)
 {
     size_t outlen = 4096 + s->nthreads * 512;
@@ -103,7 +129,7 @@ static int report(const bm_snapshot_t *s, int dot, int raw, int json)
     int width = (dot || json) ? 0 : term_width();
     if (width > 1) width -= 1;          /* a line that exactly fills the screen makes some terminals wrap early */
     char *wrapped = (n >= 0 && width > 0) ? malloc(outlen * 2) : NULL;
-    if (wrapped && bm_wrap(out, width, wrapped, outlen * 2) >= 0) emit_text(wrapped);
+    if (wrapped && bm_wrap(out, width, wrapped, outlen * 2) >= 0) { if (g_watch) fit_height(wrapped, term_height()); emit_text(wrapped); }
     else if (n >= 0) { if (dot || json) fputs(out, stdout); else emit_text(out); }
     free(wrapped);
     int rc = n < 0 ? 2 : (a.deadlocked_threads || a.inversions) ? 1 : 0;
