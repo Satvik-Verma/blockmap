@@ -171,3 +171,79 @@ int bm_wrap(const char *in, int width, char *out, size_t outlen)
     }
     return b.overflow ? -1 : (int)b.used;
 }
+
+/* JSON for test rigs and CI. One object; stable keys; strings escaped. */
+static void put_jstr(buf_t *b, const char *str)
+{
+    put(b, "\"");
+    for (const unsigned char *p = (const unsigned char *)str; *p; p++) {
+        if (*p == '"' || *p == '\\') put(b, "\\%c", *p);
+        else if (*p < 0x20) put(b, "\\u%04x", *p);
+        else put(b, "%c", *p);
+    }
+    put(b, "\"");
+}
+
+static void put_jthread(buf_t *b, const bm_snapshot_t *s, int i)
+{
+    const bm_thread_t *t = &s->threads[i];
+    put(b, "{\"pid\":%d,\"tid\":%d,\"process\":", t->pid, t->tid);
+    put_jstr(b, bm_proc_name(s, t->pid));
+    put(b, ",\"name\":");
+    put_jstr(b, t->name);
+    put(b, ",\"state\":");
+    put_jstr(b, t->state);
+    put(b, ",\"prio\":%d,\"real_prio\":%d,\"blocked_ms\":%d}", t->prio, t->real_prio, t->blocked_ms);
+}
+
+static const char *jkind(const bm_thread_t *t)
+{
+    switch (t->block) {
+    case BM_SEND: return "send";
+    case BM_REPLY: return "reply";
+    case BM_JOIN: return "join";
+    case BM_MUTEX: return "mutex";
+    default: return "other";
+    }
+}
+
+int bm_render_json(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, size_t outlen)
+{
+    buf_t b = { out, outlen, 0, 0 };
+    if (outlen) out[0] = '\0';
+    put(&b, "{\"threads\":%zu,\"processes\":%zu,\"deadlocked_threads\":%d,\"inversions\":%d,\"ok\":%s,",
+        s->nthreads, s->nprocs, a->deadlocked_threads, a->inversions, (a->deadlocked_threads || a->inversions) ? "false" : "true");
+
+    put(&b, "\"waits\":[");
+    int first = 1;
+    for (size_t i = 0; i < a->n; i++) {
+        const bm_node_t *n = &a->nodes[i];
+        const bm_thread_t *t = &s->threads[i];
+        int msg = t->block == BM_SEND || t->block == BM_REPLY;
+        if (n->ncand == 0 && !msg) continue;
+        put(&b, "%s{\"thread\":", first ? "" : ",");
+        first = 0;
+        put_jthread(&b, s, (int)i);
+        put(&b, ",\"kind\":\"%s\",\"certain\":%s,\"deadlocked\":%s,", jkind(t), n->certain ? "true" : "false", n->deadlocked ? "true" : "false");
+        if (msg) put(&b, "\"server_pid\":%d,\"channel\":%d,", t->on_pid, t->on_id);
+        put(&b, "\"waits_on\":[");
+        for (int k = 0; k < n->ncand; k++) { if (k) put(&b, ","); put_jthread(&b, s, n->cand[k]); }
+        put(&b, "]");
+        if (n->inversion_holder >= 0) { put(&b, ",\"inversion_behind\":"); put_jthread(&b, s, n->inversion_holder); }
+        put(&b, "}");
+    }
+    put(&b, "],");
+
+    int best = -1;
+    for (size_t i = 0; i < a->n; i++)
+        if (a->nodes[i].chain_len > 1 && (best < 0 || a->nodes[i].chain_len > a->nodes[best].chain_len)) best = (int)i;
+    if (best >= 0) {
+        put(&b, "\"bottleneck\":{\"waiting\":%d,\"thread\":", a->nodes[best].chain_len);
+        put_jthread(&b, s, best);
+        put(&b, "}");
+    } else {
+        put(&b, "\"bottleneck\":null");
+    }
+    put(&b, "}\n");
+    return b.overflow ? -1 : (int)b.used;
+}

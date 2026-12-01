@@ -24,5 +24,16 @@ $B -f tests/snapshots/deadlock2.snap -o "$D" | grep -q "deadlocked threads 3, pr
 [ "$(ls "$D" | wc -l)" = 2 ]; check "recorder: snapshot and report saved" 0 $?
 $B -f "$D"/blockmap-*.snap >/dev/null; check "recorder: saved snapshot analyses again (deadlock)" 1 $?
 rm -r "$D"
+$B -j -f tests/snapshots/deadlock2.snap > "${TMPDIR:-/tmp}/bm.json"; check "json: exit status still 1 on a deadlock" 1 $?
+python3 - "${TMPDIR:-/tmp}/bm.json" <<'PY'; check "json: valid, with the deadlock, the waits and the bottleneck" 0 $?
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["ok"] is False and d["deadlocked_threads"] == 3 and d["inversions"] == 0, d
+assert any(w["deadlocked"] and w["kind"] == "reply" and w["thread"]["process"] == "navd" for w in d["waits"])
+assert d["bottleneck"]["waiting"] == 2 and d["bottleneck"]["thread"]["pid"] == 300
+PY
+$B -j -f tests/snapshots/inversion.snap | python3 -c "import json,sys; d=json.load(sys.stdin); w=[x for x in d['waits'] if 'inversion_behind' in x][0]; assert w['thread']['prio']==50 and w['inversion_behind']['prio']==10"; check "json: inversion names the low-priority holder" 0 $?
+$B -j -f tests/snapshots/clean.snap | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] is True and d['bottleneck'] is None"; check "json: healthy system is ok" 0 $?
+printf 'P 1 a"b\\c\nT 1 1 READY 10 10 -1 - name"with\\quote\n' | $B -j -f - | python3 -c "import json,sys; json.load(sys.stdin)"; check "json: quotes and backslashes escaped" 0 $?
 [ $fail = 0 ] && echo "cli: all checks passed"
 exit $fail

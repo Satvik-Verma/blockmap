@@ -5,6 +5,7 @@
  *   blockmap -s              print the raw snapshot instead of the report (QNX only)
  *   blockmap -f FILE         analyse a saved snapshot (any host)
  *   blockmap -d              output Graphviz DOT instead of text
+ *   blockmap -j              output JSON instead of text (for test rigs and CI)
  *   blockmap -w SECS -o DIR  flight recorder: watch quietly, and each time a new deadlock or
  *                            priority inversion appears, save the snapshot and the report in DIR
  *   blockmap -f FILE -o DIR  the same check, once, on a saved snapshot
@@ -77,7 +78,7 @@ static void emit_text(const char *text)
     else fputs(text, stdout);
 }
 
-static int report(const bm_snapshot_t *s, int dot, int raw)
+static int report(const bm_snapshot_t *s, int dot, int raw, int json)
 {
     size_t outlen = 4096 + s->nthreads * 512;
     char *out = malloc(outlen);
@@ -90,11 +91,11 @@ static int report(const bm_snapshot_t *s, int dot, int raw)
         return n < 0 ? 2 : 0;
     }
     if (bm_analyse(s, &a) != 0) { free(out); return 2; }
-    int n = dot ? bm_render_dot(s, &a, out, outlen) : bm_render_text(s, &a, out, outlen);
-    int width = dot ? 0 : term_width();
+    int n = json ? bm_render_json(s, &a, out, outlen) : dot ? bm_render_dot(s, &a, out, outlen) : bm_render_text(s, &a, out, outlen);
+    int width = (dot || json) ? 0 : term_width();
     char *wrapped = (n >= 0 && width > 0) ? malloc(outlen * 2) : NULL;
     if (wrapped && bm_wrap(out, width, wrapped, outlen * 2) >= 0) emit_text(wrapped);
-    else if (n >= 0) { if (dot) fputs(out, stdout); else emit_text(out); }
+    else if (n >= 0) { if (dot || json) fputs(out, stdout); else emit_text(out); }
     free(wrapped);
     int rc = n < 0 ? 2 : (a.deadlocked_threads || a.inversions) ? 1 : 0;
     bm_analysis_free(&a);
@@ -156,18 +157,19 @@ static int record_incident(const bm_snapshot_t *s, const char *dir, unsigned lon
 int main(int argc, char **argv)
 {
     const char *file = NULL, *outdir = NULL;
-    int dot = 0, raw = 0, watch = 0, c;
+    int dot = 0, raw = 0, json = 0, watch = 0, c;
     unsigned long last_incident = 0;
     char err[160] = "";
-    while ((c = getopt(argc, argv, "f:dsw:o:h")) != -1) {
+    while ((c = getopt(argc, argv, "f:dsjw:o:h")) != -1) {
         switch (c) {
         case 'f': file = optarg; break;
         case 'd': dot = 1; break;
+        case 'j': json = 1; break;
         case 's': raw = 1; break;
         case 'w': watch = atoi(optarg); break;
         case 'o': outdir = optarg; break;
         default:
-            fprintf(stderr, "usage: blockmap [-f snapshot] [-d] [-s] [-w seconds] [-o dir]\n");
+            fprintf(stderr, "usage: blockmap [-f snapshot] [-d | -j | -s] [-w seconds] [-o dir]\n");
             return c == 'h' ? 0 : 2;
         }
     }
@@ -183,7 +185,7 @@ int main(int argc, char **argv)
             return 2;
         }
         free(text);
-        int rc = outdir ? record_incident(&s, outdir, &last_incident) : report(&s, dot, raw);
+        int rc = outdir ? record_incident(&s, outdir, &last_incident) : report(&s, dot, raw, json);
         bm_snapshot_free(&s);
         return rc < 0 ? 2 : rc;
     }
@@ -196,7 +198,7 @@ int main(int argc, char **argv)
             rc = record_incident(&s, outdir, &last_incident);       /* quiet: one line per new incident */
         } else {
             if (watch > 0) fputs("\033[H\033[2J", stdout);
-            rc = report(&s, dot, raw);
+            rc = report(&s, dot, raw, json);
         }
         bm_snapshot_free(&s);
         if (watch <= 0) return rc;
