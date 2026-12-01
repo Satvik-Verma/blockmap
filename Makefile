@@ -18,6 +18,7 @@ build/test_blockmap: $(CORE) tests/test_blockmap.c src/model.h
 test: build/test_blockmap build/blockmap
 	./build/test_blockmap
 	./tests/cli.sh
+	python3 tests/test_view.py
 
 qnx:
 	@mkdir -p build/qnx-$(QNX_ARCH)

@@ -34,6 +34,24 @@ report once for each new deadlock or inversion, so a hang in the field leaves ev
 
 **Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, with no root on the host machine](docs/TUTORIAL.md).
 
+## Visual view (on the host)
+The same reports as an interactive wait-for graph in the browser, live from the target:
+```
+tools/blockmap-view.py --ssh "ssh -p 2222 -i vm/key root@127.0.0.1"   # then open http://127.0.0.1:8765/
+tools/blockmap-view.py report.json snap.txt                            # or saved reports and snapshots
+```
+It runs `blockmap -j` on the target over ssh every 2 seconds (nothing to install on the target
+beyond blockmap). The deadlock cycle is red, an inversion shows both priorities and the thread
+that has the CPU, bottlenecks show their queue, and clicking a thread follows its chain step by
+step. A timeline records every report and lists each incident as it appears; click one to
+look back at it. On a busy system it shows only the threads in a problem, with one click for
+everything. One HTML file and the Python standard library: no packages, nothing loaded from
+the network (checked by `tests/test_view.py`). The page also opens on its own: drop a
+`blockmap -j` report onto it.
+
+![The 186-thread busy system live from QNX 8.0: the three-server cycle in red, the clients piled behind it, and the chain panel](docs/img/view-deadlock.png)
+![The priority inversion: control at 50 stuck behind server, ready at 10, while logger at 30 has the CPU](docs/img/view-inversion.png)
+
 ## How this differs from QNX's own tools
 QNX has good tools for this, and blockmap does not replace them: `pidin`, and in the Momentics
 IDE the System Information views and the System Profiler. What was missing is a verdict that
@@ -78,6 +96,7 @@ blockmap -s > snap    save a snapshot; analyse it anywhere with blockmap -f snap
 blockmap -w 2 -o DIR  flight recorder: save each new incident to DIR
 blockmap -c           check the mutex-owner decoding on this system
 ```
+Visual view on the host: `tools/blockmap-view.py` (see above).
 Run it as root (or with the PROCMGR_AID_XPROCESS_QUERY and _MEM_READ abilities) to see every
 process and mutex owners. `blockmap -c` checks the mutex-owner decoding on the running system
 (see below). Under load, run it above the busy threads: `on -p 60 blockmap`.

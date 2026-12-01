@@ -1,0 +1,504 @@
+<!doctype html>
+<!-- blockmap-view: the visual view of blockmap reports (blockmap -j). One file, no libraries,
+     nothing loaded from the network. Served live by tools/blockmap-view.py, or opened directly
+     and given a JSON report by drag and drop. SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>blockmap-view</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --fg: #c9d1d9; --dim: #8b949e;
+    --red: #ff7b72; --orange: #e3b341; --green: #7ee787; --blue: #79c0ff; --purple: #d2a8ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  #app { display: grid; grid-template-columns: 1fr 400px; grid-template-rows: 52px 1fr 92px; height: 100%; }
+  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 0 18px;
+    border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  header h1 span { color: var(--dim); font-weight: 400; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .pill.bad { background: rgba(255,123,114,.15); color: var(--red); border: 1px solid rgba(255,123,114,.5); }
+  .pill.warn { background: rgba(227,179,65,.13); color: var(--orange); border: 1px solid rgba(227,179,65,.45); }
+  .pill.ok { background: rgba(126,231,135,.12); color: var(--green); border: 1px solid rgba(126,231,135,.4); }
+  .pill.live { background: rgba(121,192,255,.12); color: var(--blue); border: 1px solid rgba(121,192,255,.4); }
+  #meta { color: var(--dim); font-size: 13px; margin-left: auto; }
+  #graphWrap { position: relative; overflow: hidden; }
+  svg#graph { width: 100%; height: 100%; display: block; cursor: grab; }
+  svg#graph.dragging { cursor: grabbing; }
+  #legend { position: absolute; left: 14px; bottom: 12px; color: var(--dim); font-size: 12px;
+    background: rgba(13,17,23,.85); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  #legend b { font-weight: 600; }
+  #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    color: var(--dim); font-size: 18px; text-align: center; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px 16px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); margin: 18px 0 8px; }
+  aside h2:first-child { margin-top: 0; }
+  .finding { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; cursor: pointer; }
+  .finding:hover { border-color: var(--dim); }
+  .finding .t { font-weight: 700; margin-bottom: 4px; }
+  .finding.dead .t { color: var(--red); } .finding.inv .t { color: var(--orange); } .finding.bn .t { color: var(--purple); }
+  .finding .d { color: var(--dim); font-size: 13px; }
+  .chain { list-style: none; margin: 0; padding: 0; }
+  .chain li { padding: 7px 0 7px 14px; border-left: 2px solid var(--line); position: relative; font-size: 13px; }
+  .chain li::before { content: ""; position: absolute; left: -5px; top: 13px; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .chain li.dead::before { background: var(--red); } .chain li.loop { color: var(--red); font-weight: 600; }
+  .chain .how { color: var(--dim); }
+  .empty { color: var(--dim); font-size: 13px; }
+  footer { grid-column: 1 / 3; border-top: 1px solid var(--line); background: var(--panel); display: grid;
+    grid-template-columns: 1fr 400px; }
+  #ticks { position: relative; padding: 10px 18px; overflow: hidden; }
+  #ticks .lbl { color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+  #tickRow { display: flex; gap: 2px; height: 34px; align-items: flex-end; }
+  .tick { flex: 0 0 7px; height: 14px; border-radius: 2px; background: var(--green); opacity: .55; cursor: pointer; }
+  .tick.inv { background: var(--orange); height: 24px; opacity: .8; } .tick.dead { background: var(--red); height: 34px; opacity: .85; }
+  .tick.sel { outline: 2px solid var(--fg); opacity: 1; }
+  #incidents { border-left: 1px solid var(--line); padding: 8px 16px; overflow-y: auto; font-size: 13px; }
+  #incidents div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #incidents .when { color: var(--dim); margin-right: 8px; }
+  .node text { font-size: 12px; fill: var(--fg); pointer-events: none; }
+  .node .sub { fill: var(--dim); font-size: 11px; }
+  .node rect { fill: #1c2128; stroke: #444c56; stroke-width: 1.2; }
+  .node.dead rect { stroke: var(--red); stroke-width: 2.4; fill: #2a1618; }
+  .node.inv rect { stroke: var(--orange); stroke-width: 2.4; fill: #2a2214; }
+  .node.bn rect { stroke: var(--purple); stroke-width: 2.4; }
+  .node.ready rect { stroke: var(--green); }
+  .node.sel rect { stroke: var(--blue); stroke-width: 3; }
+  .node.new rect { animation: pulse 1.2s ease-out 2; }
+  @keyframes pulse { 0% { filter: drop-shadow(0 0 0 var(--red)); } 50% { filter: drop-shadow(0 0 10px var(--red)); } 100% { filter: none; } }
+  .proc rect { fill: rgba(121,192,255,.035); stroke: #30363d; stroke-dasharray: 4 3; }
+  .proc text { fill: var(--dim); font-size: 12px; }
+  .edge { fill: none; stroke: #6e7681; stroke-width: 1.6; }
+  .edge.mutex { stroke-dasharray: 6 4; } .edge.join { stroke-dasharray: 2 4; }
+  .edge.dead { stroke: var(--red); stroke-width: 2.6; }
+  .edge.starve { stroke: var(--orange); stroke-dasharray: 3 5; stroke-width: 2; }
+  .edge.guess { opacity: .55; }
+  .elabel { font-size: 11px; fill: var(--dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>blockmap-view <span>who is blocked on whom, on QNX 8.0</span></h1>
+    <span id="verdict" class="pill ok">no report yet</span>
+    <span id="mode" class="pill live" style="display:none">LIVE</span>
+    <button id="scope" style="display:none;background:#21262d;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px"></button>
+    <span id="meta"></span>
+  </header>
+  <div id="graphWrap">
+    <svg id="graph"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker>
+      <marker id="arrRed" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7b72"/></marker>
+      <marker id="arrOr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3b341"/></marker>
+    </defs><g id="view"><g id="procs"></g><g id="edges"></g><g id="nodes"></g></g></svg>
+    <div id="legend">arrow = <b>waits for</b> &nbsp;·&nbsp; solid: message &nbsp; dashed: mutex &nbsp; dotted: join &nbsp;·&nbsp;
+      <b style="color:var(--red)">red</b>: deadlock &nbsp; <b style="color:var(--orange)">orange</b>: priority inversion &nbsp;
+      <b style="color:var(--purple)">purple</b>: bottleneck &nbsp;·&nbsp; drag to pan, wheel to zoom, click a thread</div>
+    <div id="drop">Drop a report from <span class="mono">&nbsp;blockmap -j&nbsp;</span> here,<br>or start <span class="mono">&nbsp;tools/blockmap-view.py&nbsp;</span> for live mode.</div>
+  </div>
+  <aside id="side"></aside>
+  <footer>
+    <div id="ticks"><div class="lbl" id="tickLbl">Timeline</div><div id="tickRow"></div></div>
+    <div id="incidents"><div class="empty">Incidents appear here as they happen.</div></div>
+  </footer>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const key = (t) => `${t.pid}-${t.tid}`;
+const label = (t) => `${t.process}/${t.name || 't' + t.tid}`;
+const secs = (ms) => (ms < 0 ? 'unknown' : ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms');
+const KIND = { send: 'sent, not yet received by', reply: 'waiting for a reply from', mutex: 'waiting for a mutex held by',
+  join: 'joining', receive: 'waiting to receive', other: 'waiting on' };
+
+// ---------- model: turn one blockmap -j report into nodes, edges and findings ----------
+function model(r) {
+  const nodes = new Map(), edges = [], waitOf = new Map();
+  const add = (t, extra = {}) => {
+    const k = key(t);
+    const n = nodes.get(k) || { k, t, pid: t.pid, dead: false, inv: false, bn: 0, waits: false };
+    Object.assign(n, extra);
+    nodes.set(k, n);
+    return n;
+  };
+  for (const w of r.waits || []) {
+    const from = add(w.thread, { waits: true });
+    if (w.deadlocked) from.dead = true;
+    waitOf.set(from.k, w);
+    let targets = w.waits_on || [];
+    if (!targets.length && w.server_pid) {         // a request parked at a server with no thread on it
+      const p = { pid: w.server_pid, tid: 0, process: procName(r, w.server_pid), name: 'no thread working', state: 'PARKED', prio: 0, real_prio: 0, blocked_ms: 0 };
+      targets = [p];
+    }
+    for (const t of targets) {
+      const to = add(t);
+      edges.push({ from: from.k, to: to.k, kind: w.kind, certain: w.certain !== false, w });
+    }
+    if (w.inversion_behind) {          // the low-priority thread this one is stuck behind
+      from.inv = true;
+      add(w.inversion_behind).holder = true;
+    }
+  }
+  // Who keeps a holder off the CPU: a known thread that is running or ready at a priority
+  // between the holder's and the waiter's. Only shown when such a thread is in the report.
+  for (const w of r.waits || []) if (w.inversion_behind) {
+    const h = w.inversion_behind;
+    const by = [...nodes.values()].filter((n) => (n.t.state === 'RUNNING' || n.t.state === 'READY') && n.t.prio > h.prio && n.t.prio < w.thread.prio)
+      .sort((a, b) => b.t.prio - a.t.prio)[0];
+    if (by) { by.starver = true; w._starver = by.t; edges.push({ from: by.k, to: key(h), kind: 'starve', certain: true, w }); }
+  }
+  for (const e of edges) {
+    const a = nodes.get(e.from), b = nodes.get(e.to);
+    e.dead = e.kind !== 'starve' && a.dead && b.dead;
+  }
+  if (r.bottleneck && r.bottleneck.thread) add(r.bottleneck.thread).bn = r.bottleneck.waiting;
+  const findings = [];
+  const dead = [...nodes.values()].filter((n) => n.dead);
+  if (dead.length) findings.push({ cls: 'dead', title: `DEADLOCK: ${dead.length} threads can never run again`,
+    detail: dead.slice(0, 6).map((n) => label(n.t)).join(', ') + (dead.length > 6 ? ', …' : ''), focus: dead[0].k });
+  for (const w of r.waits || []) if (w.inversion_behind) {
+    const hi = w.thread, h = w.inversion_behind, by = w._starver;
+    findings.push({ cls: 'inv', title: 'PRIORITY INVERSION',
+      detail: `${label(hi)} at prio ${hi.prio} is stuck behind ${label(h)}, ${h.state === 'READY' ? 'ready to run' : h.state} at prio ${h.prio}` +
+        (by ? `, while ${label(by)} at prio ${by.prio} has the CPU` : '') + (w.certain === false ? ' [server thread inferred]' : ''), focus: key(hi) });
+  }
+  if (r.bottleneck && r.bottleneck.thread) findings.push({ cls: 'bn', title: `BOTTLENECK: ${r.bottleneck.waiting} threads waiting behind one`,
+    detail: label(r.bottleneck.thread), focus: key(r.bottleneck.thread) });
+  return { nodes, edges, waitOf, findings, r };
+}
+
+// Problems only: the threads in a deadlock, an inversion chain or at the head of a bottleneck,
+// plus whatever they wait on directly. The full graph of a busy system is too dense to read.
+function problemsOnly(m) {
+  const keep = new Set();
+  for (const n of m.nodes.values()) if (n.dead || n.inv || n.holder || n.starver || n.bn) keep.add(n.k);
+  for (const e of m.edges) if (keep.has(e.from) && (m.nodes.get(e.from).dead || m.nodes.get(e.from).inv || e.kind === 'starve')) keep.add(e.to);
+  if (!keep.size) return m;
+  const nodes = new Map([...m.nodes].filter(([k]) => keep.has(k)));
+  const edges = m.edges.filter((e) => keep.has(e.from) && keep.has(e.to));
+  return { ...m, nodes, edges, hidden: m.nodes.size - nodes.size };
+}
+let scope = 'auto';                   // auto | problems | all
+function scoped(m) {
+  const big = m.nodes.size > 40;
+  const btn = $('scope');
+  btn.style.display = m.findings.length && m.nodes.size > 8 ? '' : 'none';
+  const useProblems = scope === 'problems' || (scope === 'auto' && big);
+  const out = useProblems ? problemsOnly(m) : m;
+  btn.textContent = useProblems && out.hidden ? `Problems only (${out.hidden} other waiting threads hidden): show all` : 'All waiting threads: show problems only';
+  btn.onclick = () => { scope = useProblems ? 'all' : 'problems'; pos.clear(); show(true); };
+  return out;
+}
+function procName(r, pid) {
+  for (const w of r.waits || []) for (const t of [w.thread, ...(w.waits_on || [])]) if (t.pid === pid) return t.process;
+  return 'pid' + pid;
+}
+
+// ---------- layout: force-directed, threads pulled together by process, positions kept ----------
+const pos = new Map();
+function hash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; }
+function layout(m, W, H) {
+  const ns = [...m.nodes.values()];
+  const procs = [...new Set(ns.map((n) => n.pid))];
+  procs.forEach((pid, i) => {                       // process anchors on a circle
+    const a = (i / Math.max(1, procs.length)) * Math.PI * 2;
+    procs[i] = { pid, x: W / 2 + Math.cos(a) * W * 0.32, y: H / 2 + Math.sin(a) * H * 0.32 };
+  });
+  const anchor = new Map(procs.map((p) => [p.pid, p]));
+  for (const n of ns) {
+    const old = pos.get(n.k);
+    if (old) { n.x = old.x; n.y = old.y; n.fixed = old.fixed; continue; }
+    const p = anchor.get(n.pid);
+    n.x = p.x + (hash(n.k) - 0.5) * 120; n.y = p.y + (hash(n.k + 'y') - 0.5) * 120;
+  }
+  const idx = new Map(ns.map((n, i) => [n.k, i]));
+  const fresh = ns.some((n) => !pos.has(n.k));
+  const iters = fresh ? 420 : 60;
+  for (let it = 0; it < iters; it++) {
+    const cool = 1 - it / iters;
+    for (const n of ns) { n.vx = 0; n.vy = 0; }
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {   // repulsion
+      const a = ns[i], b = ns[j];
+      let dx = a.x - b.x, dy = (a.y - b.y) * 1.6, d2 = dx * dx + dy * dy + 0.01;
+      if (d2 > 400 * 400) continue;
+      const f = (a.pid === b.pid ? 9000 : 22000) / d2;
+      const d = Math.sqrt(d2); dx /= d; dy /= d;
+      a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
+    }
+    for (const e of m.edges) {                                                     // springs
+      const a = ns[idx.get(e.from)], b = ns[idx.get(e.to)];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) + 0.01;
+      const f = (d - 270) * 0.02;
+      a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f;
+    }
+    const cent = new Map();                                                        // process cohesion
+    for (const n of ns) { const c = cent.get(n.pid) || { x: 0, y: 0, k: 0 }; c.x += n.x; c.y += n.y; c.k++; cent.set(n.pid, c); }
+    for (const n of ns) {
+      const c = cent.get(n.pid);
+      n.vx += (c.x / c.k - n.x) * 0.05 + (W / 2 - n.x) * 0.004;
+      n.vy += (c.y / c.k - n.y) * 0.05 + (H / 2 - n.y) * 0.004;
+      if (n.fixed) continue;
+      const lim = 40 * cool + 2;
+      n.x += Math.max(-lim, Math.min(lim, n.vx));
+      n.y += Math.max(-lim, Math.min(lim, n.vy));
+    }
+  }
+  // Boxes must never overlap: push apart any pair closer than a box plus a gap.
+  for (let it = 0; it < 80; it++) {
+    let any = false;
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+      const a = ns[i], b = ns[j];
+      const ox = NW + 36 - Math.abs(a.x - b.x), oy = NH + 34 - Math.abs(a.y - b.y);
+      if (ox <= 0 || oy <= 0) continue;
+      any = true;
+      const sa = a.fixed ? 0 : b.fixed ? 1 : 0.5, sb = 1 - sa;
+      if (ox / NW < oy / NH) { const d = (a.x < b.x || (a.x === b.x && i < j) ? -1 : 1) * ox; a.x += d * sa; b.x -= d * sb; }
+      else { const d = (a.y < b.y || (a.y === b.y && i < j) ? -1 : 1) * oy; a.y += d * sa; b.y -= d * sb; }
+    }
+    if (!any) break;
+  }
+  // Process boxes must not overlap either: move whole processes apart.
+  for (let it = 0; it < 60; it++) {
+    const groups = new Map();
+    for (const n of ns) { const g = groups.get(n.pid) || []; g.push(n); groups.set(n.pid, g); }
+    const boxes = [...groups.values()].map((g) => ({ g,
+      x0: Math.min(...g.map((n) => n.x)) - NW / 2 - 24, x1: Math.max(...g.map((n) => n.x)) + NW / 2 + 24,
+      y0: Math.min(...g.map((n) => n.y)) - NH / 2 - 40, y1: Math.max(...g.map((n) => n.y)) + NH / 2 + 22 }));
+    let any = false;
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      if (ox <= 0 || oy <= 0) continue;
+      any = true;
+      const acx = (a.x0 + a.x1) / 2, bcx = (b.x0 + b.x1) / 2, acy = (a.y0 + a.y1) / 2, bcy = (b.y0 + b.y1) / 2;
+      const [dx, dy] = ox < oy ? [(acx <= bcx ? -1 : 1) * (ox / 2 + 1), 0] : [0, (acy <= bcy ? -1 : 1) * (oy / 2 + 1)];
+      for (const n of a.g) if (!n.fixed) { n.x += dx; n.y += dy; }
+      for (const n of b.g) if (!n.fixed) { n.x -= dx; n.y -= dy; }
+    }
+    if (!any) break;
+  }
+  for (const n of ns) pos.set(n.k, { x: n.x, y: n.y, fixed: n.fixed });
+}
+
+// ---------- drawing ----------
+let cur = null, selected = null, prevKeys = new Set(), view = { x: 0, y: 0, s: 1 };
+const NW = 236, NH = 46;
+function draw(m, { refit } = {}) {
+  cur = m;
+  const svg = $('graph'), W = svg.clientWidth || 1200, H = svg.clientHeight || 800;
+  layout(m, W, H);
+  const gp = $('procs'), ge = $('edges'), gn = $('nodes');
+  gp.textContent = ''; ge.textContent = ''; gn.textContent = '';
+  const ns = [...m.nodes.values()];
+  const byPid = new Map();
+  for (const n of ns) { const a = byPid.get(n.pid) || []; a.push(n); byPid.set(n.pid, a); }
+  for (const [pid, list] of byPid) {                // process boxes
+    const x0 = Math.min(...list.map((n) => n.x)) - NW / 2 - 14, x1 = Math.max(...list.map((n) => n.x)) + NW / 2 + 14;
+    const y0 = Math.min(...list.map((n) => n.y)) - NH / 2 - 30, y1 = Math.max(...list.map((n) => n.y)) + NH / 2 + 12;
+    const g = el('g', { class: 'proc' }, gp);
+    el('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 10 }, g);
+    el('text', { x: x0 + 10, y: y0 + 18 }, g).textContent = `${list[0].t.process}  (pid ${pid})`;
+  }
+  for (const e of m.edges) {
+    const a = m.nodes.get(e.from), b = m.nodes.get(e.to);
+    const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
+    const mx = (x1 + x2) / 2 - (y2 - y1) * 0.12, my = (y1 + y2) / 2 + (x2 - x1) * 0.12;
+    const cls = ['edge', e.kind === 'mutex' ? 'mutex' : e.kind === 'join' ? 'join' : '', e.dead ? 'dead' : '', e.kind === 'starve' ? 'starve' : '', e.certain ? '' : 'guess'].join(' ');
+    el('path', { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, class: cls,
+      'marker-end': `url(#${e.dead ? 'arrRed' : e.kind === 'starve' ? 'arrOr' : 'arr'})` }, ge);
+    if (e.kind === 'starve') el('text', { x: mx, y: my - 4, class: 'elabel', 'text-anchor': 'middle' }, ge).textContent = 'has the CPU, keeps it waiting';
+    else if (!e.certain) el('text', { x: mx, y: my - 4, class: 'elabel', 'text-anchor': 'middle' }, ge).textContent = 'inferred';
+  }
+  for (const n of ns) {
+    const t = n.t;
+    const cls = ['node', n.dead ? 'dead' : n.inv || n.holder ? 'inv' : n.bn ? 'bn' : '', t.state === 'READY' || t.state === 'RUNNING' ? 'ready' : '',
+      selected === n.k ? 'sel' : '', !prevKeys.has(n.k) && prevKeys.size && (n.dead || n.inv) ? 'new' : ''].join(' ');
+    const g = el('g', { class: cls, transform: `translate(${n.x - NW / 2},${n.y - NH / 2})`, 'data-k': n.k }, gn);
+    g.style.cursor = 'pointer';
+    el('rect', { width: NW, height: NH, rx: 7 }, g);
+    el('text', { x: 10, y: 19 }, g).textContent = clip(t.name || 'tid ' + t.tid, 28) + `  (${t.pid}-${t.tid})`;
+    const w = m.waitOf.get(n.k);
+    const sub = t.state === 'PARKED' ? 'request parked, no thread on it'
+      : `${t.state} · prio ${t.prio}${t.real_prio && t.real_prio !== t.prio ? ' (base ' + t.real_prio + ')' : ''}${w && t.blocked_ms > 0 ? ' · ' + secs(t.blocked_ms) : ''}${n.bn ? ' · ' + n.bn + ' waiting' : ''}`;
+    el('text', { x: 10, y: 36, class: 'sub' }, g).textContent = sub;
+    g.addEventListener('mousedown', (ev) => startNodeDrag(ev, n));
+    g.addEventListener('click', (ev) => { ev.stopPropagation(); if (!moved) select(n.k); });
+  }
+  prevKeys = new Set(ns.map((n) => n.k));
+  if (refit) fit(ns, W, H);
+  applyView();
+  side(m);
+}
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function edgePoint(a, b) {                          // where the line from a to b leaves a's box
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const sx = (NW / 2 + 4) / Math.abs(dx || 1e-6), sy = (NH / 2 + 4) / Math.abs(dy || 1e-6);
+  const s = Math.min(sx, sy, 1);
+  return [a.x + dx * s, a.y + dy * s];
+}
+function fit(ns, W, H) {
+  if (!ns.length) return;
+  const x0 = Math.min(...ns.map((n) => n.x)) - NW, x1 = Math.max(...ns.map((n) => n.x)) + NW;
+  const y0 = Math.min(...ns.map((n) => n.y)) - NH * 2, y1 = Math.max(...ns.map((n) => n.y)) + NH * 2;
+  view.s = Math.min(1.8, W / (x1 - x0), H / (y1 - y0));
+  view.x = (W - (x1 + x0) * view.s) / 2; view.y = (H - (y1 + y0) * view.s) / 2;
+}
+function applyView() { $('view').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.s})`); }
+
+// ---------- side panel: verdict, findings, the selected thread's chain ----------
+function side(m) {
+  const r = m.r, f = m.findings;
+  const v = $('verdict');
+  const dead = r.deadlocked_threads || 0, inv = r.inversions || 0;
+  v.className = 'pill ' + (dead ? 'bad' : inv ? 'warn' : 'ok');
+  v.textContent = dead ? `DEADLOCK: ${dead} threads` : inv ? `PRIORITY INVERSION: ${inv}` : 'no deadlock, no inversion';
+  $('meta').textContent = `${r.threads} threads in ${r.processes} processes, ${(r.waits || []).length} waiting`;
+  let h = '<h2>Findings</h2>';
+  h += f.length ? f.map((x, i) => `<div class="finding ${x.cls}" data-i="${i}"><div class="t">${esc(x.title)}</div><div class="d">${esc(x.detail)}</div></div>`).join('')
+    : '<div class="empty">Nothing blocked in a way that needs attention.</div>';
+  h += '<h2>Chain</h2>';
+  h += selected && m.nodes.has(selected) ? chainHtml(m, selected) : '<div class="empty">Click a thread to follow what it waits for, step by step.</div>';
+  $('side').innerHTML = h;
+  for (const d of $('side').querySelectorAll('.finding')) d.onclick = () => select(f[+d.dataset.i].focus);
+}
+function chainHtml(m, k) {
+  const out = [], seen = new Set();
+  let cur = k;
+  while (cur && out.length < 40) {
+    const n = m.nodes.get(cur);
+    if (!n) break;
+    if (seen.has(cur)) { out.push(`<li class="loop">back to ${esc(label(n.t))}: a cycle, nothing outside it can release these threads</li>`); break; }
+    seen.add(cur);
+    const w = m.waitOf.get(cur);
+    const t = n.t;
+    if (!w) { out.push(`<li class="${n.dead ? 'dead' : ''}"><b>${esc(label(t))}</b> <span class="how">(${t.pid}-${t.tid}, ${t.state}, prio ${t.prio})</span>${t.state === 'PARKED' ? '' : ' is not waiting on another thread'}</li>`); break; }
+    const next = (w.waits_on || [])[0];
+    const more = (w.waits_on || []).length > 1 ? ` (one of ${(w.waits_on || []).length} possible server threads${w.certain === false ? ', inferred' : ''})` : '';
+    out.push(`<li class="${n.dead ? 'dead' : ''}"><b>${esc(label(t))}</b> <span class="how">(${t.pid}-${t.tid}, prio ${t.prio}${t.blocked_ms > 0 ? ', ' + secs(t.blocked_ms) : ''})</span><br>${KIND[w.kind] || KIND.other} ${next ? esc(label(next)) : 'server pid ' + w.server_pid + ', no thread working on it'}${more}${w.inversion_behind ? `<br><span style="color:var(--orange)">inversion: stuck behind ${esc(label(w.inversion_behind))}, ${w.inversion_behind.state === 'READY' ? 'ready to run' : w.inversion_behind.state} at prio ${w.inversion_behind.prio}${w._starver ? ', while ' + esc(label(w._starver)) + ' at prio ' + w._starver.prio + ' has the CPU' : ''}</span>` : ''}</li>`);
+    cur = next ? key(next) : null;
+  }
+  return `<ul class="chain">${out.join('')}</ul>`;
+}
+function select(k) { selected = k; if (cur) draw(cur); }
+
+// ---------- pan, zoom, drag ----------
+let drag = null, moved = false;
+const svg = $('graph');
+svg.addEventListener('mousedown', (ev) => { if (drag) return; drag = { pan: true, x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y }; moved = false; svg.classList.add('dragging'); });
+function startNodeDrag(ev, n) { ev.stopPropagation(); drag = { node: n, x: ev.clientX, y: ev.clientY, nx: n.x, ny: n.y }; moved = false; }
+addEventListener('mousemove', (ev) => {
+  if (!drag) return;
+  const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+  if (drag.pan) { view.x = drag.vx + dx; view.y = drag.vy + dy; applyView(); }
+  else if (moved) { pos.set(drag.node.k, { x: drag.nx + dx / view.s, y: drag.ny + dy / view.s, fixed: true }); draw(cur); }
+});
+addEventListener('mouseup', () => { drag = null; svg.classList.remove('dragging'); setTimeout(() => (moved = false), 0); });
+svg.addEventListener('click', () => { if (!moved && selected) { selected = null; draw(cur); } });
+svg.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const k = Math.exp(-ev.deltaY * 0.0015), s = Math.max(0.15, Math.min(3, view.s * k));
+  view.x = mx - (mx - view.x) * (s / view.s); view.y = my - (my - view.y) * (s / view.s); view.s = s; applyView();
+}, { passive: false });
+
+// ---------- history: timeline ticks and incidents ----------
+const history = [];           // { seq, t, label, report }
+let pinned = null;            // seq being viewed, or null to follow the newest
+const incidents = [];
+let lastSig = '';
+function signature(r) {
+  const dead = (r.waits || []).filter((w) => w.deadlocked).map((w) => key(w.thread)).sort();
+  const inv = (r.waits || []).filter((w) => w.inversion_behind).map((w) => key(w.thread)).sort();
+  return JSON.stringify([dead, inv]);
+}
+function ingest(entries) {
+  for (const e of entries) {
+    history.push(e);
+    const sig = signature(e.report);
+    if (sig !== lastSig) {
+      const m = model(e.report);
+      const [dead, inv] = JSON.parse(sig);
+      if (dead.length || inv.length) {
+        const what = m.findings.filter((f) => f.cls !== 'bn').map((f) => f.title).join('; ');
+        incidents.unshift({ t: e.t, seq: e.seq, text: what });
+      } else if (lastSig) incidents.unshift({ t: e.t, seq: e.seq, text: 'cleared: no deadlock, no inversion' });
+      lastSig = sig;
+    }
+  }
+  if (history.length > 300) history.splice(0, history.length - 300);
+  timeline();
+}
+function timeline() {
+  const row = $('tickRow');
+  row.textContent = '';
+  const shown = history.slice(-Math.max(20, Math.floor(row.clientWidth / 9)));
+  for (const e of shown) {
+    const d = document.createElement('div');
+    const r = e.report;
+    d.className = 'tick' + (r.deadlocked_threads ? ' dead' : r.inversions ? ' inv' : '') + ((pinned ?? history.at(-1).seq) === e.seq ? ' sel' : '');
+    d.title = `${when(e.t)}  ${e.label}: ${r.deadlocked_threads ? 'deadlock' : r.inversions ? 'inversion' : 'ok'}`;
+    d.onclick = () => { pinned = e.seq === history.at(-1).seq ? null : e.seq; show(); };
+    row.appendChild(d);
+  }
+  $('tickLbl').textContent = pinned ? `Timeline: viewing ${when(history.find((h) => h.seq === pinned).t)} (click the newest tick to follow live)` : `Timeline: ${history.length} report${history.length === 1 ? '' : 's'}, newest on the right`;
+  $('incidents').innerHTML = incidents.length ? incidents.slice(0, 40).map((i) => `<div data-seq="${i.seq}" style="cursor:pointer"><span class="when mono">${when(i.t)}</span>${esc(i.text)}</div>`).join('')
+    : '<div class="empty">Incidents appear here as they happen.</div>';
+  for (const d of $('incidents').querySelectorAll('[data-seq]')) d.onclick = () => { pinned = +d.dataset.seq; show(); };
+}
+const when = (t) => new Date(t * 1000).toLocaleTimeString();
+let shownSeq = null;
+function show(refit) {
+  if (!history.length) return;
+  const e = pinned ? history.find((h) => h.seq === pinned) : history.at(-1);
+  if (!e) return;
+  const first = shownSeq === null;
+  shownSeq = e.seq;
+  $('drop').style.display = 'none';
+  draw(scoped(model(e.report)), { refit: first || refit === true });
+  timeline();
+}
+
+// ---------- sources: live helper, or a dropped file ----------
+let since = 0, live = false;
+async function poll() {
+  try {
+    const res = await fetch(`/api/reports?since=${since}`, { cache: 'no-store' });
+    const data = await res.json();
+    live = data.mode === 'live';
+    $('mode').style.display = live ? '' : 'none';
+    if (data.error) $('meta').textContent = 'target: ' + data.error;
+    if (data.reports.length) { since = data.reports.at(-1).seq; ingest(data.reports); show(); }
+  } catch (e) {
+    if (!history.length) $('drop').style.display = 'flex';
+    return;                                     // opened as a file: no helper, use drag and drop
+  }
+  setTimeout(poll, live ? 1000 : 4000);
+}
+addEventListener('dragover', (ev) => ev.preventDefault());
+addEventListener('drop', async (ev) => {
+  ev.preventDefault();
+  for (const f of ev.dataTransfer.files) {
+    try { ingest([{ seq: history.length + 1, t: Date.now() / 1000, label: f.name, report: JSON.parse(await f.text()) }]); }
+    catch (e) { alert(`${f.name}: not a blockmap -j report (${e.message})`); }
+  }
+  pinned = null; show();
+});
+addEventListener('resize', () => cur && draw(cur, { refit: true }));
+poll();
+</script>
+</body>
+</html>
