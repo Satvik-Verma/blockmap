@@ -10,8 +10,9 @@ import json, os, pty, random, select, struct, subprocess, sys, termios, fcntl, t
 COLS, ROWS = 128, 26
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "demo", "casts")
-KEY = os.path.expanduser("~/qnx-vm/blockmap-key")
-SSH = ["ssh", "-tt", "-i", KEY, "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+KEY = os.environ.get("VM_KEY", os.path.join(HERE, "..", "vm", "key"))
+PORT = os.environ.get("VM_PORT", "2222")
+SSH = ["ssh", "-tt", "-i", KEY, "-p", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
        "-o", "LogLevel=ERROR", "root@127.0.0.1"]
 SHELL = "cd /data/home/root && ENV=/dev/null PS1='# ' TERM=xterm exec sh -i"
 
