@@ -175,6 +175,21 @@ static void test_inversion_same_process(void)
     CHECK(strstr(out, "demo_inversion/control (7-3) at prio 50 is stuck behind demo_inversion/server (7-2), ready to run at prio 10  [server thread inferred]") != NULL);
     done(&s, &a);
 
+    /* Seen on a real run: blockmap itself is running, so server (10) and logger (30) are both
+     * READY. The starved thread is the server, whichever order the threads are listed in. */
+    snprintf(text, sizeof text, "%sT 7 2 READY 10 10 0 - server\nT 7 4 READY 30 30 0 - logger\n", base);
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, text, err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.inversions == 1 && a.nodes[1].inversion_holder == 2);
+    done(&s, &a);
+    snprintf(text, sizeof text, "P 7 d\nT 7 4 READY 30 30 0 - logger\nT 7 2 READY 10 10 0 - server\nT 7 3 REPLY 50 50 2000 reply:7:1 control\n");
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, text, err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.inversions == 1 && a.nodes[2].inversion_holder == 1);
+    done(&s, &a);
+
     /* Inheritance working: the server runs boosted at 50. Nothing to report. */
     snprintf(text, sizeof text, "%sT 7 2 RUNNING 50 10 0 - server\nT 7 4 READY 30 30 0 - logger\n", base);
     bm_snapshot_init(&s);

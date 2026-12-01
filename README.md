@@ -47,7 +47,25 @@ It reads every thread's state through `/proc/<pid>/ctl` (`DCMD_PROC_TIDSTATUS`),
 wait-for graph and looks for sets of threads that nothing outside the set can release. Details
 and what is measured rather than documented: [DESIGN.md](DESIGN.md).
 
+## Try it in five minutes (QEMU, no root)
+You need QNX SDP 8.0 (free for non-commercial use through QNX Everywhere) and
+`qemu-system-x86_64` on a Linux host.
+```
+source ~/qnx800/qnxsdp-env.sh
+tools/quickstart.sh
+```
+That builds blockmap and the demos with `qcc`, creates an ssh key and a QNX 8.0 image under
+`vm/` with `mkqnximage` (first run only), boots it with user-mode networking, and runs every
+demo, printing blockmap's report for each. Tested from a fresh clone: about 30 seconds on the
+second run. Afterwards `tools/vm.sh ssh` gives a shell on the target and `tools/vm.sh stop`
+stops it. Step by step, by hand: [docs/TUTORIAL.md](docs/TUTORIAL.md).
+
 ## Build
+| | |
+|---|---|
+| QNX version | QNX SDP 8.0 |
+| Toolchain | `qcc` (GCC 12.2.0) from the SDP |
+| Targets | x86_64 (run in QEMU), aarch64le (builds; not yet run on hardware) |
 ```
 source ~/qnx800/qnxsdp-env.sh
 make qnx                       # build/qnx-x86_64/blockmap
@@ -55,9 +73,7 @@ make qnx QNX_ARCH=aarch64le    # build/qnx-aarch64le/blockmap
 make qnx-demos                 # the four demo programs
 make test                      # host tests of the analysis (any Linux, no QNX needed)
 ```
-Try it in QEMU: build an image with `mkqnximage --type=qemu --arch=x86_64 --ssh-ident=<key.pub>
---secure-procfs=no` in an empty folder, then `tools/vm.sh start` (no root needed: user-mode
-networking with ssh on 127.0.0.1:2222) and `tools/demo.sh`.
+Copy `build/qnx-<arch>/blockmap` to any QNX 8.0 target and run it as root.
 
 ## Licence
 Apache-2.0. No third-party code. Built with an AI coding assistant (Claude Code).

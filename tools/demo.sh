@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VM=tools/vm.sh
 B=build/qnx-x86_64
+# Stop demos left over from an earlier run first: a running program's file cannot be replaced.
+$VM ssh 'slay -f -Q demo_deadlock demo_mutex demo_inversion demo_bottleneck >/dev/null 2>&1; sleep 1; true'
 $VM push $B/blockmap $B/demo_deadlock $B/demo_mutex $B/demo_inversion $B/demo_bottleneck
 run() {   # name, demo command line, settle seconds
     echo "################ $1"

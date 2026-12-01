@@ -140,7 +140,8 @@ int bm_analyse(const bm_snapshot_t *s, bm_analysis_t *a)
             for (int k = 0; k < nd->ncand; k++) {
                 const bm_thread_t *c = &s->threads[nd->cand[k]];
                 if (top < 0 || c->prio > s->threads[top].prio) top = nd->cand[k];
-                if (strcmp(c->state, "READY") == 0) ready = nd->cand[k];
+                /* The starved one is the lowest-priority READY candidate: a higher one would be running. */
+                if (strcmp(c->state, "READY") == 0 && (ready < 0 || c->prio < s->threads[ready].prio)) ready = nd->cand[k];
             }
             if (ready >= 0 && s->threads[top].prio < s->threads[i].prio) { nd->inversion_holder = ready; a->inversions++; }
             continue;
