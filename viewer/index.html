@@ -136,7 +136,7 @@ function model(r) {
   };
   for (const w of r.waits || []) {
     const from = add(w.thread, { waits: true });
-    if (w.deadlocked) from.dead = true;
+    if (w.deadlocked) { from.dead = true; from.group = w.deadlock_group || 1; }   // older reports have no group
     waitOf.set(from.k, w);
     let targets = w.waits_on || [];
     // An inversion names the one server thread its verdict rests on; the other possible servers
@@ -173,8 +173,13 @@ function model(r) {
   if (r.bottleneck && r.bottleneck.thread) add(r.bottleneck.thread).bn = r.bottleneck.waiting;
   const findings = [];
   const dead = [...nodes.values()].filter((n) => n.dead);
-  if (dead.length) findings.push({ cls: 'dead', title: `DEADLOCK: ${dead.length} threads can never run again`,
-    detail: dead.slice(0, 6).map((n) => label(n.t)).join(', ') + (dead.length > 6 ? ', …' : ''), focus: dead[0].k });
+  // Unrelated deadlocks are separate findings, as in the text report ("deadlock 1 of 2").
+  const groups = [...new Set(dead.map((n) => n.group))].sort((x, y) => x - y);
+  for (const g of groups) {
+    const mem = dead.filter((n) => n.group === g);
+    findings.push({ cls: 'dead', title: (groups.length > 1 ? `DEADLOCK ${g} of ${groups.length}` : 'DEADLOCK') + `: ${mem.length} threads can never run again`,
+      detail: mem.slice(0, 6).map((n) => label(n.t)).join(', ') + (mem.length > 6 ? ', …' : ''), focus: mem[0].k });
+  }
   for (const w of r.waits || []) if (w.inversion_behind) {
     const hi = w.thread, h = w.inversion_behind, by = w._starver;
     findings.push({ cls: 'inv', title: 'PRIORITY INVERSION',
@@ -456,7 +461,8 @@ function side(m) {
   const v = $('verdict');
   const dead = r.deadlocked_threads || 0, inv = r.inversions || 0;
   v.className = 'pill ' + (dead ? 'bad' : inv ? 'warn' : 'ok');
-  v.textContent = dead ? `DEADLOCK: ${dead} threads` : inv ? `PRIORITY INVERSION: ${inv}` : 'no deadlock, no inversion';
+  const sep = r.deadlocks > 1 ? ` in ${r.deadlocks} separate deadlocks` : '';
+  v.textContent = dead ? `DEADLOCK: ${dead} threads${sep}` : inv ? `PRIORITY INVERSION: ${inv}` : 'no deadlock, no inversion';
   $('meta').textContent = `${r.threads} threads in ${r.processes} processes, ${(r.waits || []).length} waiting`;
   let h = '<h2>Findings</h2>';
   h += f.length ? f.map((x, i) => `<div class="finding ${x.cls}" data-i="${i}"><div class="t">${esc(x.title)}</div><div class="d">${esc(x.detail)}</div></div>`).join('')
@@ -544,7 +550,7 @@ function timeline() {
     const d = document.createElement('div');
     const r = e.report;
     d.className = 'tick' + (r.deadlocked_threads ? ' dead' : r.inversions ? ' inv' : '') + ((pinned ?? history.at(-1).seq) === e.seq ? ' sel' : '');
-    d.title = `${when(e.t)}  ${e.label}: ${r.deadlocked_threads ? 'deadlock' : r.inversions ? 'inversion' : 'ok'}`;
+    d.title = `${when(e.t)}  ${e.label}: ${r.deadlocks > 1 ? r.deadlocks + ' deadlocks' : r.deadlocked_threads ? 'deadlock' : r.inversions ? 'inversion' : 'ok'}`;
     d.onclick = () => { pinned = e.seq === history.at(-1).seq ? null : e.seq; show(); };
     row.appendChild(d);
   }

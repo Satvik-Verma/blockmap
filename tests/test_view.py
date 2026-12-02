@@ -46,6 +46,7 @@ try:
         check(False, 'other paths are refused')
     except urllib.error.HTTPError as e:
         check(e.code == 404, 'other paths are refused')
+    check('deadlock_group' in page and 'separate deadlocks' in page, 'the page lists unrelated deadlocks apart')
     # While the helper holds the port: a second one says so and names --port, no traceback.
     view = [sys.executable, os.path.join(ROOT, 'tools/blockmap-view.py')]
     r = subprocess.run([*view, '--port', str(port), snaps[0]], capture_output=True, text=True, timeout=20)

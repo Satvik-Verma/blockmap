@@ -1,0 +1,11 @@
+# Two deadlocks that share nothing: a message cycle between two servers, and a mutex cycle
+# in another process with main joining one of the pair.
+P 300 navd
+P 400 mapd
+P 5 demo
+T 300 1 REPLY 20 20 1 reply:400:1 main
+T 400 1 SEND 20 20 1 send:300:1 main
+T 5 1 JOIN 10 10 900 join:2 main
+T 5 2 MUTEX 10 10 900 mutex:5:3:10 writer
+T 5 3 MUTEX 10 10 900 mutex:5:2:18 reader
+T 5 4 RUNNING 10 10 -1 - idle

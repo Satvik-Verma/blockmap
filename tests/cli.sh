@@ -29,6 +29,8 @@ touch "$D/afile"
 $B -f tests/snapshots/deadlock2.snap -o "$D/afile/x" 2>"$D/err" >/dev/null; check "recorder: unusable folder is an error at startup" 2 $?
 grep -q "cannot create" "$D/err"; check "recorder: says why" 0 $?
 rm -r "$D"
+$B -f tests/snapshots/two-deadlocks.snap | grep -q "deadlock 2 of 2: 3 threads"; check "two unrelated deadlocks are listed apart" 0 $?
+$B -j -f tests/snapshots/two-deadlocks.snap | grep -q '"deadlocks":2'; check "json: counts the separate deadlocks" 0 $?
 $B -j -f tests/snapshots/deadlock2.snap > "${TMPDIR:-/tmp}/bm.json"; check "json: exit status still 1 on a deadlock" 1 $?
 python3 - "${TMPDIR:-/tmp}/bm.json" <<'PY'; check "json: valid, with the deadlock, the waits and the bottleneck" 0 $?
 import json, sys
