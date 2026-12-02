@@ -78,7 +78,7 @@
   .edge.dead { stroke: var(--red); stroke-width: 2.6; }
   .edge.starve { stroke: var(--orange); stroke-dasharray: 3 5; stroke-width: 2; }
   .edge.guess { opacity: .55; }
-  .elabel { font-size: 11px; fill: var(--dim); }
+  .elabel { font-size: 11px; fill: var(--dim); paint-order: stroke; stroke: #0d1117; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -95,7 +95,7 @@
       <marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker>
       <marker id="arrRed" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7b72"/></marker>
       <marker id="arrOr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3b341"/></marker>
-    </defs><g id="view"><g id="procs"></g><g id="edges"></g><g id="nodes"></g></g></svg>
+    </defs><g id="view"><g id="procs"></g><g id="edges"></g><g id="nodes"></g><g id="labels"></g></g></svg>
     <div id="legend">arrow = <b>waits for</b> &nbsp;·&nbsp; solid: message &nbsp; dashed: mutex &nbsp; dotted: join &nbsp;·&nbsp;
       <b style="color:var(--red)">red</b>: deadlock &nbsp; <b style="color:var(--orange)">orange</b>: priority inversion &nbsp;
       <b style="color:var(--purple)">purple</b>: bottleneck &nbsp;·&nbsp; drag to pan, wheel to zoom, click a thread</div>
@@ -256,8 +256,35 @@ function layout(m, W, H) {
       n.y += Math.max(-lim, Math.min(lim, n.vy));
     }
   }
+  // An arrow should not run behind a box it has nothing to do with: move such a box off the line
+  // (small graphs only; in a big one the problems-only view is the readable one).
+  const offArrows = () => {
+    let moved = false;
+    if (ns.length <= 40) for (let it = 0; it < 40; it++) {
+    let any = false;
+    for (const e of m.edges) {
+      const a = ns[idx.get(e.from)], b = ns[idx.get(e.to)];
+      const ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey;
+      if (len2 < 1) continue;
+      for (const n of ns) {
+        if (n === a || n === b || n.fixed) continue;
+        const t = ((n.x - a.x) * ex + (n.y - a.y) * ey) / len2;
+        if (t < 0.08 || t > 0.92) continue;
+        const px = a.x + ex * t, py = a.y + ey * t;
+        let dx = n.x - px, dy = n.y - py;
+        if (Math.abs(dx) >= NW / 2 + 18 || Math.abs(dy) >= NH / 2 + 18) continue;
+        any = true; moved = true;
+        // Leave along the shorter way out of the line: sideways for a steep arrow, up or down for a flat one.
+        if (Math.abs(ey) > Math.abs(ex)) n.x += (dx >= 0 ? 1 : -1) * (NW / 2 + 22 - Math.abs(dx)) * 0.6;
+        else n.y += (dy >= 0 ? 1 : -1) * (NH / 2 + 22 - Math.abs(dy)) * 0.6;
+      }
+    }
+    if (!any) break;
+  }
+    return moved;
+  };
   // Boxes must never overlap: push apart any pair closer than a box plus a gap.
-  for (let it = 0; it < 80; it++) {
+  const boxesApart = () => { for (let it = 0; it < 80; it++) {
     let any = false;
     for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
       const a = ns[i], b = ns[j];
@@ -269,9 +296,9 @@ function layout(m, W, H) {
       else { const d = (a.y < b.y || (a.y === b.y && i < j) ? -1 : 1) * oy; a.y += d * sa; b.y -= d * sb; }
     }
     if (!any) break;
-  }
+  } };
   // Process boxes must not overlap either: move whole processes apart.
-  for (let it = 0; it < 60; it++) {
+  const procsApart = () => { for (let it = 0; it < 60; it++) {
     const groups = new Map();
     for (const n of ns) { const g = groups.get(n.pid) || []; g.push(n); groups.set(n.pid, g); }
     const boxes = [...groups.values()].map((g) => ({ g,
@@ -289,19 +316,21 @@ function layout(m, W, H) {
       for (const n of b.g) if (!n.fixed) { n.x -= dx; n.y -= dy; }
     }
     if (!any) break;
-  }
+  } };
+  boxesApart(); procsApart();
+  for (let round = 0; round < 3 && offArrows(); round++) { boxesApart(); procsApart(); }
   for (const n of ns) pos.set(n.k, { x: n.x, y: n.y, fixed: n.fixed });
 }
 
 // ---------- drawing ----------
-let cur = null, selected = null, prevKeys = new Set(), view = { x: 0, y: 0, s: 1 };
+let cur = null, selected = null, prevKeys = new Set(), view = { x: 0, y: 0, s: 1 }, userView = false;
 const NW = 236, NH = 46;
 function draw(m, { refit } = {}) {
   cur = m;
   const svg = $('graph'), W = svg.clientWidth || 1200, H = svg.clientHeight || 800;
   layout(m, W, H);
-  const gp = $('procs'), ge = $('edges'), gn = $('nodes');
-  gp.textContent = ''; ge.textContent = ''; gn.textContent = '';
+  const gp = $('procs'), ge = $('edges'), gn = $('nodes'), gl = $('labels');
+  gp.textContent = ''; ge.textContent = ''; gn.textContent = ''; gl.textContent = '';
   const ns = [...m.nodes.values()];
   const byPid = new Map();
   for (const n of ns) { const a = byPid.get(n.pid) || []; a.push(n); byPid.set(n.pid, a); }
@@ -319,8 +348,12 @@ function draw(m, { refit } = {}) {
     const cls = ['edge', e.kind === 'mutex' ? 'mutex' : e.kind === 'join' ? 'join' : '', e.dead ? 'dead' : '', e.kind === 'starve' ? 'starve' : '', e.certain ? '' : 'guess'].join(' ');
     el('path', { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, class: cls,
       'marker-end': `url(#${e.dead ? 'arrRed' : e.kind === 'starve' ? 'arrOr' : 'arr'})` }, ge);
-    if (e.kind === 'starve') el('text', { x: mx, y: my - 4, class: 'elabel', 'text-anchor': 'middle' }, ge).textContent = 'has the CPU, keeps it waiting';
-    else if (!e.certain) el('text', { x: mx, y: my - 4, class: 'elabel', 'text-anchor': 'middle' }, ge).textContent = 'inferred';
+    // A label must not sit on a box: move it just above or below any box it would touch.
+    let ly = my - 4;
+    const half = e.kind === 'starve' ? 90 : 28;
+    for (const n of ns) if (Math.abs(mx - n.x) < NW / 2 + half && Math.abs(ly - 4 - n.y) < NH / 2 + 9) ly = n.y + (ly - 4 >= n.y ? NH / 2 + 16 : -NH / 2 - 7);
+    if (e.kind === 'starve') el('text', { x: mx, y: ly, class: 'elabel', 'text-anchor': 'middle' }, gl).textContent = 'has the CPU, keeps it waiting';
+    else if (!e.certain && Math.hypot(x2 - x1, y2 - y1) > 90) el('text', { x: mx, y: ly, class: 'elabel', 'text-anchor': 'middle' }, gl).textContent = 'inferred';
   }
   for (const n of ns) {
     const t = n.t;
@@ -337,8 +370,10 @@ function draw(m, { refit } = {}) {
     g.addEventListener('mousedown', (ev) => startNodeDrag(ev, n));
     g.addEventListener('click', (ev) => { ev.stopPropagation(); if (!moved) select(n.k); });
   }
+  const changed = ns.length !== prevKeys.size || ns.some((n) => !prevKeys.has(n.k));
   prevKeys = new Set(ns.map((n) => n.k));
-  if (refit) fit(ns, W, H);
+  if (refit) userView = false;
+  if (refit || (changed && !userView)) fit(ns, W, H);
   applyView();
   side(m);
 }
@@ -353,8 +388,9 @@ function fit(ns, W, H) {
   if (!ns.length) return;
   const x0 = Math.min(...ns.map((n) => n.x)) - NW, x1 = Math.max(...ns.map((n) => n.x)) + NW;
   const y0 = Math.min(...ns.map((n) => n.y)) - NH * 2, y1 = Math.max(...ns.map((n) => n.y)) + NH * 2;
-  view.s = Math.min(1.8, W / (x1 - x0), H / (y1 - y0));
-  view.x = (W - (x1 + x0) * view.s) / 2; view.y = (H - (y1 + y0) * view.s) / 2;
+  const Hf = Math.max(200, H - 56);              // the legend strip sits over the bottom of the graph
+  view.s = Math.min(1.8, W / (x1 - x0), Hf / (y1 - y0));
+  view.x = (W - (x1 + x0) * view.s) / 2; view.y = (Hf - (y1 + y0) * view.s) / 2;
 }
 function applyView() { $('view').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.s})`); }
 
@@ -403,13 +439,15 @@ addEventListener('mousemove', (ev) => {
   if (!drag) return;
   const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
   if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-  if (drag.pan) { view.x = drag.vx + dx; view.y = drag.vy + dy; applyView(); }
+  if (drag.pan) { view.x = drag.vx + dx; view.y = drag.vy + dy; if (moved) userView = true; applyView(); }
   else if (moved) { pos.set(drag.node.k, { x: drag.nx + dx / view.s, y: drag.ny + dy / view.s, fixed: true }); draw(cur); }
 });
 addEventListener('mouseup', () => { drag = null; svg.classList.remove('dragging'); setTimeout(() => (moved = false), 0); });
 svg.addEventListener('click', () => { if (!moved && selected) { selected = null; draw(cur); } });
+svg.addEventListener('dblclick', () => cur && draw(cur, { refit: true }));   // back to the whole graph
 svg.addEventListener('wheel', (ev) => {
   ev.preventDefault();
+  userView = true;
   const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
   const k = Math.exp(-ev.deltaY * 0.0015), s = Math.max(0.15, Math.min(3, view.s * k));
   view.x = mx - (mx - view.x) * (s / view.s); view.y = my - (my - view.y) * (s / view.s); view.s = s; applyView();
