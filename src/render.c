@@ -42,7 +42,8 @@ static void put_cands(buf_t *b, const bm_snapshot_t *s, const bm_node_t *n, cons
 
 static void put_age(buf_t *b, const bm_thread_t *t)
 {
-    if (t->blocked_ms >= 1000) put(b, "  for %d.%d s", t->blocked_ms / 1000, (t->blocked_ms % 1000) / 100);
+    /* From a tenth of a second up, so every line of a fresh incident carries its age. */
+    if (t->blocked_ms >= 100) put(b, "  for %d.%d s", t->blocked_ms / 1000, (t->blocked_ms % 1000) / 100);
 }
 
 static const char *why(const bm_thread_t *t)
@@ -127,7 +128,8 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
         if (a->nodes[i].chain_len > 1 && (best < 0 || a->nodes[i].chain_len > a->nodes[best].chain_len)) best = (int)i;
     if (best >= 0) {
         label(s, best, l1, sizeof l1);
-        put(&b, "\nBOTTLENECK: %d threads are waiting behind %s\n", a->nodes[best].chain_len, l1);
+        put(&b, "\nBOTTLENECK: %d threads are waiting behind %s%s\n", a->nodes[best].chain_len, l1,
+            a->nodes[best].deadlocked ? " (itself in the deadlock above)" : "");
     }
     return b.overflow ? -1 : (int)b.used;
 }
@@ -239,7 +241,11 @@ int bm_render_json(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
         first = 0;
         put_jthread(&b, s, (int)i);
         put(&b, ",\"kind\":\"%s\",\"certain\":%s,\"deadlocked\":%s,", jkind(t), n->certain ? "true" : "false", n->deadlocked ? "true" : "false");
-        if (msg) put(&b, "\"server_pid\":%d,\"channel\":%d,", t->on_pid, t->on_id);
+        if (msg) {
+            put(&b, "\"server_pid\":%d,\"server_process\":", t->on_pid);
+            put_jstr(&b, bm_proc_name(s, t->on_pid));
+            put(&b, ",\"channel\":%d,", t->on_id);
+        }
         put(&b, "\"waits_on\":[");
         for (int k = 0; k < n->ncand; k++) { if (k) put(&b, ","); put_jthread(&b, s, n->cand[k]); }
         put(&b, "]");
@@ -252,7 +258,8 @@ int bm_render_json(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
     for (size_t i = 0; i < a->n; i++)
         if (a->nodes[i].chain_len > 1 && (best < 0 || a->nodes[i].chain_len > a->nodes[best].chain_len)) best = (int)i;
     if (best >= 0) {
-        put(&b, "\"bottleneck\":{\"waiting\":%d,\"thread\":", a->nodes[best].chain_len);
+        put(&b, "\"bottleneck\":{\"waiting\":%d,\"deadlocked\":%s,\"thread\":", a->nodes[best].chain_len,
+            a->nodes[best].deadlocked ? "true" : "false");
         put_jthread(&b, s, best);
         put(&b, "}");
     } else {

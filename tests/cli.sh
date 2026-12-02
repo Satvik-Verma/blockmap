@@ -23,6 +23,11 @@ $B -f tests/snapshots/clean.snap -o "$D" >/dev/null;  check "recorder: nothing s
 $B -f tests/snapshots/deadlock2.snap -o "$D" | grep -q "deadlocked threads 3, priority inversions 0  saved"; check "recorder: incident line" 0 $?
 [ "$(ls "$D" | wc -l)" = 2 ]; check "recorder: snapshot and report saved" 0 $?
 $B -f "$D"/blockmap-*.snap >/dev/null; check "recorder: saved snapshot analyses again (deadlock)" 1 $?
+$B -f tests/snapshots/deadlock2.snap -o "$D/new/hangs" >/dev/null; check "recorder: missing folder created with parents" 1 $?
+[ "$(ls "$D/new/hangs" | wc -l)" = 2 ]; check "recorder: saved into the created folder" 0 $?
+touch "$D/afile"
+$B -f tests/snapshots/deadlock2.snap -o "$D/afile/x" 2>"$D/err" >/dev/null; check "recorder: unusable folder is an error at startup" 2 $?
+grep -q "cannot create" "$D/err"; check "recorder: says why" 0 $?
 rm -r "$D"
 $B -j -f tests/snapshots/deadlock2.snap > "${TMPDIR:-/tmp}/bm.json"; check "json: exit status still 1 on a deadlock" 1 $?
 python3 - "${TMPDIR:-/tmp}/bm.json" <<'PY'; check "json: valid, with the deadlock, the waits and the bottleneck" 0 $?
@@ -31,6 +36,8 @@ d = json.load(open(sys.argv[1]))
 assert d["ok"] is False and d["deadlocked_threads"] == 3 and d["inversions"] == 0, d
 assert any(w["deadlocked"] and w["kind"] == "reply" and w["thread"]["process"] == "navd" for w in d["waits"])
 assert d["bottleneck"]["waiting"] == 2 and d["bottleneck"]["thread"]["pid"] == 300
+assert d["bottleneck"]["deadlocked"] in (True, False)
+assert all(w["server_process"] for w in d["waits"] if w["kind"] in ("send", "reply")), "server process named"
 PY
 $B -j -f tests/snapshots/inversion.snap | python3 -c "import json,sys; d=json.load(sys.stdin); w=[x for x in d['waits'] if 'inversion_behind' in x][0]; assert w['thread']['prio']==50 and w['inversion_behind']['prio']==10"; check "json: inversion names the low-priority holder" 0 $?
 $B -j -f tests/snapshots/clean.snap | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] is True and d['bottleneck'] is None"; check "json: healthy system is ok" 0 $?

@@ -10,8 +10,8 @@ message passing, mutexes and joins, in one report.
 blockmap: 117 threads in 22 processes, 3 waiting on another thread or server
 
 DEADLOCK: 2 threads can never run again
-  demo_deadlock/navd (2797590-1) prio 10  sent, not yet received by demo_deadlock/mapd (2809879-1)  for 1.0 s
-  demo_deadlock/mapd (2809879-1) prio 10  waiting for a reply from demo_deadlock/navd (2797590-1)  for 1.0 s
+  demo_deadlock/navd (3293206-1) prio 10  sent, not yet received by demo_deadlock/mapd (3305495-1)  for 1.6 s
+  demo_deadlock/mapd (3305495-1) prio 10  waiting for a reply from demo_deadlock/navd (3293206-1)  for 1.7 s
 ```
 Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
 [docs/qnx-run.txt](docs/qnx-run.txt), unedited.
@@ -24,12 +24,13 @@ Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
 | Priority inversion | a priority-50 thread waiting on a server at 10 that a priority-30 thread starves, over a fixed-priority channel (`demo_inversion.c`); with `inherit`, the same program reports nothing |
 | Bottleneck | six clients queued behind one slow storage thread (`demo_bottleneck.c`) |
 | Parked requests | a shell whose read is held by the serial driver, with no thread working on it |
-| A deadlock hidden in a busy system | 24-stage pipeline, 36 client threads, one 3-server cycle: reports exactly the 9 stuck threads and calls the rest slow-but-moving; 186 threads analysed in 0.06 s on emulated QEMU (`demo_stress.c`) |
+| A deadlock hidden in a busy system | 24-stage pipeline, 36 client threads, one 3-server cycle: reports exactly the 9 stuck threads and calls the rest slow-but-moving; about 190 threads analysed in 0.06 s on emulated QEMU (`demo_stress.c`) |
 
 Exit status 1 when a deadlock or priority inversion is found, so it can run in a test rig.
 
 **Flight recorder:** `blockmap -w 2 -o /data/hangs` watches quietly and saves the snapshot and
-report once for each new deadlock or inversion, so a hang in the field leaves evidence that
+report once for each new deadlock or inversion (it creates the folder, and refuses to start if
+it cannot write there), so a hang in the field leaves evidence that
 `blockmap -f` can analyse later on any computer.
 
 **Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, with no root on the host machine](docs/TUTORIAL.md).
@@ -37,11 +38,16 @@ report once for each new deadlock or inversion, so a hang in the field leaves ev
 ## Visual view (on the host)
 The same reports as an interactive wait-for graph in the browser, live from the target:
 ```
-tools/blockmap-view.py --ssh "ssh -p 2222 -i vm/key root@127.0.0.1"   # then open http://127.0.0.1:8765/
-tools/blockmap-view.py report.json snap.txt                            # or saved reports and snapshots
+tools/vm.sh view                               # live from the QEMU image; then open http://127.0.0.1:8765/
+tools/vm.sh view --port 8799                   # if 8765 is taken
+tools/blockmap-view.py --ssh "ssh -p 2222 -i vm/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
+                                               # any target you can ssh to (the -o options skip the host-key
+                                               # question for a throwaway VM; leave them out for a real unit)
+tools/blockmap-view.py report.json snap.txt    # or saved reports and snapshots
 ```
 It runs `blockmap -j` on the target over ssh every 2 seconds (nothing to install on the target
-beyond blockmap). The deadlock cycle is red, an inversion shows both priorities and the thread
+beyond blockmap; `tools/vm.sh push build/qnx-x86_64/blockmap` puts it there). If ssh cannot
+reach the target, the page and the terminal show ssh's own message. The deadlock cycle is red, an inversion shows both priorities and the thread
 that has the CPU, bottlenecks show their queue, and clicking a thread follows its chain step by
 step. A timeline records every report and lists each incident as it appears; click one to
 look back at it. On a busy system it shows only the threads in a problem, with one click for
@@ -49,7 +55,7 @@ everything. One HTML file and the Python standard library: no packages, nothing 
 the network (checked by `tests/test_view.py`). The page also opens on its own: drop a
 `blockmap -j` report onto it.
 
-![The 186-thread busy system live from QNX 8.0: the three-server cycle in red, the clients piled behind it, and the chain panel](docs/img/view-deadlock.png)
+![The busy system (188 threads) live from QNX 8.0: the three-server cycle in red, the clients piled behind it, and the chain panel](docs/img/view-deadlock.png)
 ![The priority inversion: control at 50 stuck behind server, ready at 10, while logger at 30 has the CPU](docs/img/view-inversion.png)
 
 ## How this differs from QNX's own tools
@@ -61,7 +67,7 @@ works where those cannot reach.
 views need the `qconn` agent on the target and an IP link from a host, and QNX's own `qconn`
 page says not to include it on systems deployed to customers, so nobody can attach when it
 happens. A kernel trace would mean running the instrumented kernel and capturing at the right
-moment. With blockmap, the unit runs `blockmap -w 2 -o /data/hangs` (one scan of 186 threads took 0.06 s, even on
+moment. With blockmap, the unit runs `blockmap -w 2 -o /data/hangs` (one scan of about 190 threads took 0.06 s, even on
 emulated QEMU). The next time
 it freezes, the snapshot and the report are saved the moment the cycle appears. A technician
 copies one small text file off the unit, and on a laptop, with no QNX target attached,
@@ -114,16 +120,24 @@ Diagram, algorithms and what was measured on QNX 8.0 rather than taken from the 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design notes: [DESIGN.md](DESIGN.md).
 
 ## Try it in five minutes (QEMU, no root on the host)
-You need QNX SDP 8.0 (free for non-commercial use through QNX Everywhere) and
-`qemu-system-x86_64` on a Linux host.
+Prerequisites, on a Linux x86_64 host:
+- QNX SDP 8.0 (free for non-commercial use through QNX Everywhere), installed in your home folder.
+- QEMU: `qemu-system-x86_64` on the PATH (Debian/Ubuntu: `sudo apt install qemu-system-x86`).
+  Without root (Debian/Ubuntu): `apt-get download qemu-system-x86 qemu-system-common
+  qemu-system-data seabios`, plus the libraries `ldd` reports missing for the unpacked binary
+  (on Ubuntu with QEMU 10.2 that was libslirp0, libfdt1, libaio1t64, liburing2, libjpeg-turbo8,
+  libpmem1, libndctl6, libdaxctl1, libibverbs1, librdmacm1t64, libnl-3-200, libnl-route-3-200);
+  unpack each with `dpkg-deb -x <file>.deb ~/qemu` and set `QEMU_ROOT=~/qemu`. The scripts then
+  run `$QEMU_ROOT/usr/bin/qemu-system-x86_64` with the libraries and firmware from that tree.
+- `ssh`, `ssh-keygen`, `make` and a C compiler (for `make test`), and Python 3 for the visual view.
 ```
 source ~/qnx800/qnxsdp-env.sh
 tools/quickstart.sh
 ```
 That builds blockmap and the demos with `qcc`, creates an ssh key and a QNX 8.0 image under
 `vm/` with `mkqnximage` (first run only), boots it with user-mode networking, and runs every
-demo, printing blockmap's report for each. Tested from a fresh clone: about 30 seconds on the
-second run. Afterwards `tools/vm.sh ssh` gives a shell on the target and `tools/vm.sh stop`
+demo, printing blockmap's report for each. Tested from a fresh clone without KVM: about 35
+seconds the first time (including the image), under 20 seconds after that. Afterwards `tools/vm.sh ssh` gives a shell on the target and `tools/vm.sh stop`
 stops it. Step by step, by hand: [docs/TUTORIAL.md](docs/TUTORIAL.md).
 
 ## Build
@@ -141,5 +155,9 @@ make test                      # host tests of the analysis (any Linux, no QNX n
 ```
 Copy `build/qnx-<arch>/blockmap` to any QNX 8.0 target and run it as root.
 
+Repository layout: `src/` the tool, `demos/` the QNX demo programs, `tests/` host tests,
+`viewer/` the visual view, `tools/` scripts, `docs/` architecture, tutorial and real output,
+`demo/` the source material of the demo video (terminal recordings and narration).
+
 ## Licence
-Apache-2.0. No third-party code. Built with an AI coding assistant (Claude Code).
+Copyright 2026 Satvik Verma. Apache-2.0 (see LICENSE). No third-party code. Built with an AI coding assistant (Claude Code).

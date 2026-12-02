@@ -2,7 +2,10 @@
 """Builds the demo video from the recorded terminal sessions (demo/casts) and a synthetic
 voice-over (demo/narration.json). Each scene lasts as long as the longer of its narration and
 its recording; the recording plays with its real timing and then holds its last screen.
-Run with a Python that has pyte and Pillow:  ~/.local/opt/video-venv/bin/python tools/make_video.py
+Run with a Python that has pyte and Pillow:  python3 tools/make_video.py
+Narration uses the HyperFrames CLI's `tts` command: set HYPERFRAMES to its executable and
+TTS_PYTHON to the Python environment it should use for speech (only needed for lines not yet
+in demo/tts-cache).
 Scenes are terminal recordings (cast), video clips or named slices of one (demo/clips), or text cards.
 Output: demo/out/blockmap-demo.mp4 (1920x1080, 30 fps) and demo/out/captions.srt.
 """
@@ -14,8 +17,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DEMO = os.path.join(ROOT, "demo")
 OUT = os.path.join(DEMO, "out")
 CACHE = os.path.join(DEMO, "tts-cache")
-HF = os.path.expanduser("~/projects/social-money/node_modules/.bin/hyperframes")
-TTS_PY = os.path.expanduser("~/projects/method-page/.venv-tts/bin/python")
+HF = os.environ.get("HYPERFRAMES", "hyperframes")
+TTS_PY = os.environ.get("TTS_PYTHON", "")
 W, H, FPS = 1920, 1080, 30
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 FONT_B = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
@@ -31,6 +34,9 @@ def tts(text, voice, speed):
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, hashlib.sha1(f"{voice}|{speed}|{text}".encode()).hexdigest()[:16] + ".wav")
     if not os.path.exists(path):
+        if not TTS_PY:
+            sys.exit("narration line not in demo/tts-cache: set HYPERFRAMES (the hyperframes CLI) and TTS_PYTHON "
+                     "(the Python it uses for speech) to synthesise it")
         env = dict(os.environ, HYPERFRAMES_PYTHON=TTS_PY, HYPERFRAMES_NO_TELEMETRY="1", HYPERFRAMES_NO_UPDATE_CHECK="1",
                    HYPERFRAMES_SKIP_SKILLS="1", DO_NOT_TRACK="1")
         r = subprocess.run([HF, "tts", text, "-o", path, "-v", voice, "-s", str(speed), "--json"], env=env,

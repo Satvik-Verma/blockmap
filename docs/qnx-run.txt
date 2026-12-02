@@ -1,127 +1,130 @@
-# blockmap on QNX SDP 8.0, x86_64 QEMU image built with mkqnximage, 2026-11-30 22:20 PST
+# blockmap on QNX SDP 8.0, x86_64 QEMU image built with mkqnximage, 2026-12-02 00:09 PST
 # Produced by tools/demo.sh; unedited.
 
 ################ system
-blockmap: 113 threads in 20 processes, 1 waiting on another thread or server
+blockmap: 115 threads in 20 processes, 1 waiting on another thread or server
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 742.3 s
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 133.0 s
 ################ deadlock
-demo_deadlock: navd 4010006, mapd 4022295
-blockmap: 115 threads in 22 processes, 3 waiting on another thread or server
+demo_deadlock: navd 3293206, mapd 3305495
+blockmap: 117 threads in 22 processes, 3 waiting on another thread or server
 
 DEADLOCK: 2 threads can never run again
-  demo_deadlock/navd (4010006-1) prio 10  sent, not yet received by demo_deadlock/mapd (4022295-1)  for 1.0 s
-  demo_deadlock/mapd (4022295-1) prio 10  waiting for a reply from demo_deadlock/navd (4010006-1)  for 1.0 s
+  demo_deadlock/navd (3293206-1) prio 10  sent, not yet received by demo_deadlock/mapd (3305495-1)  for 1.6 s
+  demo_deadlock/mapd (3305495-1) prio 10  waiting for a reply from demo_deadlock/navd (3293206-1)  for 1.7 s
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 743.6 s
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 135.0 s
 (blockmap exit 1)
 ################ mutex
-demo_mutex: pid 4091926
-blockmap: 116 threads in 21 processes, 4 waiting on another thread or server
+demo_mutex: pid 3375126
+blockmap: 118 threads in 21 processes, 4 waiting on another thread or server
 
 DEADLOCK: 3 threads can never run again
-  demo_mutex/main (4091926-1) prio 10  joining demo_mutex/writer (4091926-2)  for 1.0 s
-  demo_mutex/writer (4091926-2) prio 10  waiting for a mutex held by demo_mutex/reader (4091926-3)
-  demo_mutex/reader (4091926-3) prio 10  waiting for a mutex held by demo_mutex/writer (4091926-2)
+  demo_mutex/main (3375126-1) prio 10  joining demo_mutex/writer (3375126-2)  for 1.0 s
+  demo_mutex/writer (3375126-2) prio 10  waiting for a mutex held by demo_mutex/reader (3375126-3)  for 0.9 s
+  demo_mutex/reader (3375126-3) prio 10  waiting for a mutex held by demo_mutex/writer (3375126-2)  for 0.9 s
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 744.9 s
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 136.9 s
 
-BOTTLENECK: 2 threads are waiting behind demo_mutex/writer (4091926-2)
+BOTTLENECK: 2 threads are waiting behind demo_mutex/writer (3375126-2) (itself in the deadlock above)
 (blockmap exit 1)
 ################ inversion
-demo_inversion: pid 4169750, fixed-priority channel
-blockmap: 117 threads in 21 processes, 3 waiting on another thread or server
+demo_inversion: pid 3452950, fixed-priority channel
+blockmap: 119 threads in 21 processes, 3 waiting on another thread or server
 
 PRIORITY INVERSION: 1
-  demo_inversion/control (4169750-3) at prio 50 is stuck behind demo_inversion/server (4169750-2), ready to run at prio 10  [server thread inferred]
+  demo_inversion/control (3452950-3) at prio 50 is stuck behind demo_inversion/server (3452950-2), ready to run at prio 10  [server thread inferred]
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 747.2 s
-  demo_inversion/control (4169750-3) prio 50  waiting for a reply from demo_inversion (4169750), one of 2 threads: (4169750-2), (4169750-4)  for 2.0 s
-  demo_inversion/main (4169750-1) prio 10  joining demo_inversion/control (4169750-3)  for 2.0 s
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 139.9 s
+  demo_inversion/control (3452950-3) prio 50  waiting for a reply from demo_inversion (3452950), one of 2 threads: (3452950-2), (3452950-4)  for 2.5 s
+  demo_inversion/main (3452950-1) prio 10  joining demo_inversion/control (3452950-3)  for 2.5 s
 (blockmap exit 1)
 ################ inherit
-demo_inversion: pid 4247574, inheriting channel
-blockmap: 117 threads in 21 processes, 3 waiting on another thread or server
+demo_inversion: pid 3530774, inheriting channel
+blockmap: 119 threads in 21 processes, 3 waiting on another thread or server
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 749.5 s
-  demo_inversion/control (4247574-3) prio 50  waiting for a reply from demo_inversion (4247574), one of 2 threads: (4247574-2), (4247574-4)  for 2.0 s
-  demo_inversion/main (4247574-1) prio 10  joining demo_inversion/control (4247574-3)  for 2.0 s
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 143.3 s
+  demo_inversion/control (3530774-3) prio 50  waiting for a reply from demo_inversion (3530774), one of 2 threads: (3530774-2), (3530774-4)  for 2.0 s
+  demo_inversion/main (3530774-1) prio 10  joining demo_inversion/control (3530774-3)  for 2.0 s
 (blockmap exit 0)
 ################ bottleneck
-demo_bottleneck: clients 4325398, storage 4337687
-blockmap: 121 threads in 22 processes, 7 waiting on another thread or server
+demo_bottleneck: clients 3608598, storage 3620887
+blockmap: 123 threads in 22 processes, 7 waiting on another thread or server
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 752.9 s
-  demo_bottleneck/client-2 (4325398-3) prio 10  waiting for a reply from demo_bottleneck/storage (4337687-1)  for 3.0 s
-  demo_bottleneck/client-3 (4325398-4) prio 10  sent, not yet received by demo_bottleneck/storage (4337687-1)  for 3.0 s
-  demo_bottleneck/client-4 (4325398-5) prio 10  sent, not yet received by demo_bottleneck/storage (4337687-1)  for 3.0 s
-  demo_bottleneck/client-5 (4325398-6) prio 10  sent, not yet received by demo_bottleneck/storage (4337687-1)  for 3.0 s
-  demo_bottleneck/client-6 (4325398-7) prio 10  sent, not yet received by demo_bottleneck/storage (4337687-1)  for 3.0 s
-  demo_bottleneck/client-1 (4325398-2) prio 10  sent, not yet received by demo_bottleneck/storage (4337687-1)  for 1.0 s
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 146.6 s
+  demo_bottleneck/client-2 (3608598-3) prio 10  waiting for a reply from demo_bottleneck/storage (3620887-1)  for 3.1 s
+  demo_bottleneck/client-3 (3608598-4) prio 10  sent, not yet received by demo_bottleneck/storage (3620887-1)  for 3.1 s
+  demo_bottleneck/client-4 (3608598-5) prio 10  sent, not yet received by demo_bottleneck/storage (3620887-1)  for 3.1 s
+  demo_bottleneck/client-5 (3608598-6) prio 10  sent, not yet received by demo_bottleneck/storage (3620887-1)  for 3.1 s
+  demo_bottleneck/client-6 (3608598-7) prio 10  sent, not yet received by demo_bottleneck/storage (3620887-1)  for 3.1 s
+  demo_bottleneck/client-1 (3608598-2) prio 10  sent, not yet received by demo_bottleneck/storage (3620887-1)  for 1.1 s
 
-BOTTLENECK: 6 threads are waiting behind demo_bottleneck/storage (4337687-1)
+BOTTLENECK: 6 threads are waiting behind demo_bottleneck/storage (3620887-1)
 (blockmap exit 0)
 ################ stress
 demo_stress: 24 servers, 12 clients x 3 threads, cycle at stages 10-12
-blockmap: 186 threads in 57 processes, 46 waiting on another thread or server
+blockmap: 188 threads in 57 processes, 49 waiting on another thread or server
 
 DEADLOCK: 9 threads can never run again
-  demo_stress/stage-10 (4419617-1) prio 10  waiting for a reply from demo_stress/stage-11 (4419618-1)  for 2.7 s
-  demo_stress/stage-11 (4419618-1) prio 10  waiting for a reply from demo_stress/stage-12 (4419619-1)  for 2.7 s
-  demo_stress/stage-12 (4419619-1) prio 10  sent, not yet received by demo_stress/stage-10 (4419617-1)  for 2.7 s
-  demo_stress/client-00.0 (4419631-2) prio 10  waiting for a reply from demo_stress/stage-10 (4419617-1)  for 2.7 s
-  demo_stress/client-00.1 (4419631-3) prio 10  sent, not yet received by demo_stress/stage-10 (4419617-1)  for 2.7 s
-  demo_stress/client-00.2 (4419631-4) prio 10  sent, not yet received by demo_stress/stage-10 (4419617-1)  for 2.7 s
-  demo_stress/client-01.0 (4419632-2) prio 10  sent, not yet received by demo_stress/stage-10 (4419617-1)  for 2.7 s
-  demo_stress/client-01.1 (4419632-3) prio 10  sent, not yet received by demo_stress/stage-10 (4419617-1)  for 2.7 s
-  demo_stress/client-01.2 (4419632-4) prio 10  sent, not yet received by demo_stress/stage-10 (4419617-1)  for 2.7 s
+  demo_stress/stage-10 (3702817-1) prio 10  waiting for a reply from demo_stress/stage-11 (3702818-1)  for 2.7 s
+  demo_stress/stage-11 (3702818-1) prio 10  waiting for a reply from demo_stress/stage-12 (3702819-1)  for 2.7 s
+  demo_stress/stage-12 (3702819-1) prio 10  sent, not yet received by demo_stress/stage-10 (3702817-1)  for 2.7 s
+  demo_stress/client-00.0 (3702831-2) prio 10  waiting for a reply from demo_stress/stage-10 (3702817-1)  for 2.7 s
+  demo_stress/client-00.1 (3702831-3) prio 10  sent, not yet received by demo_stress/stage-10 (3702817-1)  for 2.7 s
+  demo_stress/client-00.2 (3702831-4) prio 10  sent, not yet received by demo_stress/stage-10 (3702817-1)  for 2.7 s
+  demo_stress/client-01.0 (3702832-2) prio 10  sent, not yet received by demo_stress/stage-10 (3702817-1)  for 2.7 s
+  demo_stress/client-01.1 (3702832-3) prio 10  sent, not yet received by demo_stress/stage-10 (3702817-1)  for 2.7 s
+  demo_stress/client-01.2 (3702832-4) prio 10  sent, not yet received by demo_stress/stage-10 (3702817-1)  for 2.7 s
 
 WAITING
-  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 756.2 s
-  demo_stress/client-02.1 (4419633-3) prio 10  sent, not yet received by demo_stress/stage-16 (4419623-1)  for 2.6 s
-  demo_stress/client-02.2 (4419633-4) prio 10  sent, not yet received by demo_stress/stage-17 (4419624-1)  for 2.6 s
-  demo_stress/client-03.0 (4419634-2) prio 10  waiting for a reply from demo_stress/stage-16 (4419623-1)  for 2.6 s
-  demo_stress/client-03.1 (4419634-3) prio 10  waiting for a reply from demo_stress/stage-17 (4419624-1)  for 2.6 s
-  demo_stress/client-04.0 (4419635-2) prio 10  sent, not yet received by demo_stress/stage-17 (4419624-1)  for 2.6 s
-  demo_stress/client-04.1 (4419635-3) prio 10  waiting for a reply from demo_stress/stage-18 (4419625-1)  for 2.6 s
-  demo_stress/client-05.0 (4419636-2) prio 10  sent, not yet received by demo_stress/stage-18 (4419625-1)  for 2.6 s
-  demo_stress/client-09.2 (4419640-4) prio 10  waiting for a reply from demo_stress/stage-13 (4419620-1)  for 2.6 s
-  demo_stress/stage-17 (4419624-1) prio 10  sent, not yet received by demo_stress/stage-18 (4419625-1)  for 2.6 s
-  demo_stress/stage-16 (4419623-1) prio 10  sent, not yet received by demo_stress/stage-17 (4419624-1)  for 2.6 s
-  demo_stress/client-10.1 (4419641-3) prio 10  sent, not yet received by demo_stress/stage-13 (4419620-1)  for 2.6 s
-  demo_stress/client-10.2 (4419641-4) prio 10  sent, not yet received by demo_stress/stage-14 (4419621-1)  for 2.6 s
-  demo_stress/stage-15 (4419622-1) prio 10  sent, not yet received by demo_stress/stage-16 (4419623-1)  for 2.6 s
-  demo_stress/client-02.0 (4419633-2) prio 10  sent, not yet received by demo_stress/stage-15 (4419622-1)  for 2.6 s
-  demo_stress/client-11.0 (4419642-2) prio 10  sent, not yet received by demo_stress/stage-13 (4419620-1)  for 2.6 s
-  demo_stress/client-11.1 (4419642-3) prio 10  sent, not yet received by demo_stress/stage-14 (4419621-1)  for 2.6 s
-  demo_stress/client-11.2 (4419642-4) prio 10  sent, not yet received by demo_stress/stage-15 (4419622-1)  for 2.6 s
-  demo_stress/stage-13 (4419620-1) prio 10  waiting for a reply from demo_stress/stage-14 (4419621-1)  for 2.6 s
-  demo_stress/stage-14 (4419621-1) prio 10  waiting for a reply from demo_stress/stage-15 (4419622-1)  for 2.6 s
-  demo_stress/client-04.2 (4419635-4) prio 10  waiting for a reply from demo_stress/stage-19 (4419626-1)  for 2.3 s
-  demo_stress/client-05.1 (4419636-3) prio 10  sent, not yet received by demo_stress/stage-19 (4419626-1)  for 1.6 s
-  demo_stress/client-06.0 (4419637-2) prio 10  sent, not yet received by demo_stress/stage-19 (4419626-1)
-  demo_stress/client-05.2 (4419636-4) prio 10  waiting for a reply from demo_stress/stage-20 (4419627-1)
-  demo_stress/client-06.1 (4419637-3) prio 10  sent, not yet received by demo_stress/stage-20 (4419627-1)
-  demo_stress/stage-19 (4419626-1) prio 10  sent, not yet received by demo_stress/stage-20 (4419627-1)
-  demo_stress/stage-18 (4419625-1) prio 10  sent, not yet received by demo_stress/stage-19 (4419626-1)
-  demo_stress/client-03.2 (4419634-4) prio 10  sent, not yet received by demo_stress/stage-18 (4419625-1)
-  demo_stress/client-08.0 (4419639-2) prio 10  waiting for a reply from demo_stress/stage-21 (4419628-1)
-  demo_stress/stage-20 (4419627-1) prio 10  sent, not yet received by demo_stress/stage-21 (4419628-1)
-  demo_stress/client-07.0 (4419638-2) prio 10  sent, not yet received by demo_stress/stage-20 (4419627-1)
-  demo_stress/stage-21 (4419628-1) prio 10  waiting for a reply from demo_stress/stage-22 (4419629-1)
-  demo_stress/client-06.2 (4419637-4) prio 10  sent, not yet received by demo_stress/stage-21 (4419628-1)
-  demo_stress/client-08.1 (4419639-3) prio 10  waiting for a reply from demo_stress/stage-22 (4419629-1)
-  demo_stress/client-09.0 (4419640-2) prio 10  sent, not yet received by demo_stress/stage-22 (4419629-1)
-  demo_stress/client-07.2 (4419638-4) prio 10  sent, not yet received by demo_stress/stage-22 (4419629-1)
-  demo_stress/client-10.0 (4419641-2) prio 10  sent, not yet received by demo_stress/stage-23 (4419630-1)
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 150.1 s
+  demo_stress/client-02.1 (3702833-3) prio 10  waiting for a reply from demo_stress/stage-16 (3702823-1)  for 2.7 s
+  demo_stress/client-02.2 (3702833-4) prio 10  waiting for a reply from demo_stress/stage-17 (3702824-1)  for 2.7 s
+  demo_stress/client-03.0 (3702834-2) prio 10  sent, not yet received by demo_stress/stage-16 (3702823-1)  for 2.7 s
+  demo_stress/client-03.1 (3702834-3) prio 10  sent, not yet received by demo_stress/stage-17 (3702824-1)  for 2.7 s
+  demo_stress/client-04.0 (3702835-2) prio 10  sent, not yet received by demo_stress/stage-17 (3702824-1)  for 2.7 s
+  demo_stress/client-05.0 (3702836-2) prio 10  sent, not yet received by demo_stress/stage-18 (3702825-1)  for 2.7 s
+  demo_stress/stage-17 (3702824-1) prio 10  waiting for a reply from demo_stress/stage-18 (3702825-1)  for 2.7 s
+  demo_stress/stage-16 (3702823-1) prio 10  sent, not yet received by demo_stress/stage-17 (3702824-1)  for 2.7 s
+  demo_stress/client-02.0 (3702833-2) prio 10  waiting for a reply from demo_stress/stage-15 (3702822-1)  for 2.7 s
+  demo_stress/client-03.2 (3702834-4) prio 10  sent, not yet received by demo_stress/stage-18 (3702825-1)  for 2.7 s
+  demo_stress/client-09.2 (3702840-4) prio 10  waiting for a reply from demo_stress/stage-13 (3702820-1)  for 2.7 s
+  demo_stress/stage-15 (3702822-1) prio 10  sent, not yet received by demo_stress/stage-16 (3702823-1)  for 2.7 s
+  demo_stress/client-10.1 (3702841-3) prio 10  sent, not yet received by demo_stress/stage-13 (3702820-1)  for 2.7 s
+  demo_stress/client-10.2 (3702841-4) prio 10  sent, not yet received by demo_stress/stage-14 (3702821-1)  for 2.7 s
+  demo_stress/client-11.0 (3702842-2) prio 10  sent, not yet received by demo_stress/stage-13 (3702820-1)  for 2.7 s
+  demo_stress/client-11.1 (3702842-3) prio 10  sent, not yet received by demo_stress/stage-14 (3702821-1)  for 2.7 s
+  demo_stress/client-11.2 (3702842-4) prio 10  sent, not yet received by demo_stress/stage-15 (3702822-1)  for 2.7 s
+  demo_stress/stage-14 (3702821-1) prio 10  sent, not yet received by demo_stress/stage-15 (3702822-1)  for 2.7 s
+  demo_stress/stage-13 (3702820-1) prio 10  waiting for a reply from demo_stress/stage-14 (3702821-1)  for 2.7 s
+  demo_stress/client-04.2 (3702835-4) prio 10  waiting for a reply from demo_stress/stage-19 (3702826-1)  for 2.3 s
+  demo_stress/client-05.1 (3702836-3) prio 10  sent, not yet received by demo_stress/stage-19 (3702826-1)  for 1.7 s
+  demo_stress/client-06.0 (3702837-2) prio 10  sent, not yet received by demo_stress/stage-19 (3702826-1)  for 1.0 s
+  demo_stress/client-05.2 (3702836-4) prio 10  waiting for a reply from demo_stress/stage-20 (3702827-1)  for 0.6 s
+  demo_stress/client-06.1 (3702837-3) prio 10  sent, not yet received by demo_stress/stage-20 (3702827-1)  for 0.4 s
+  demo_stress/stage-19 (3702826-1) prio 10  sent, not yet received by demo_stress/stage-20 (3702827-1)  for 0.3 s
+  demo_stress/client-04.1 (3702835-3) prio 10  sent, not yet received by demo_stress/stage-18 (3702825-1)  for 0.3 s
+  demo_stress/stage-18 (3702825-1) prio 10  sent, not yet received by demo_stress/stage-19 (3702826-1)  for 0.3 s
+  demo_stress/client-07.0 (3702838-2) prio 10  sent, not yet received by demo_stress/stage-20 (3702827-1)  for 0.1 s
+  demo_stress/stage-20 (3702827-1) prio 10  waiting for a reply from demo_stress/stage-21 (3702828-1)  for 0.1 s
+  demo_stress/client-07.1 (3702838-3) prio 10  sent, not yet received by demo_stress/stage-21 (3702828-1)  for 0.1 s
+  demo_stress/client-06.2 (3702837-4) prio 10  sent, not yet received by demo_stress/stage-21 (3702828-1)
+  demo_stress/client-07.2 (3702838-4) prio 10  waiting for a reply from demo_stress/stage-22 (3702829-1)
+  demo_stress/client-08.0 (3702839-2) prio 10  sent, not yet received by demo_stress/stage-21 (3702828-1)
+  demo_stress/stage-21 (3702828-1) prio 10  sent, not yet received by demo_stress/stage-22 (3702829-1)
+  demo_stress/client-08.1 (3702839-3) prio 10  sent, not yet received by demo_stress/stage-22 (3702829-1)
+  demo_stress/stage-22 (3702829-1) prio 10  waiting for a reply from demo_stress/stage-23 (3702830-1)
+  demo_stress/client-08.2 (3702839-4) prio 10  waiting for a reply from demo_stress/stage-23 (3702830-1)
+  demo_stress/client-09.0 (3702840-2) prio 10  sent, not yet received by demo_stress/stage-22 (3702829-1)
+  demo_stress/client-09.1 (3702840-3) prio 10  sent, not yet received by demo_stress/stage-23 (3702830-1)
 
-BOTTLENECK: 35 threads are waiting behind demo_stress/stage-22 (4419629-1)
+BOTTLENECK: 39 threads are waiting behind demo_stress/stage-23 (3702830-1)
 (blockmap exit 1)
 
 ################ deadlock, JSON output (blockmap -j)

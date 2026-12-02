@@ -59,7 +59,7 @@
   .tick.inv { background: var(--orange); height: 24px; opacity: .8; } .tick.dead { background: var(--red); height: 34px; opacity: .85; }
   .tick.sel { outline: 2px solid var(--fg); opacity: 1; }
   #incidents { border-left: 1px solid var(--line); padding: 8px 16px; overflow-y: auto; font-size: 13px; }
-  #incidents div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #incidents div { overflow-wrap: anywhere; margin-bottom: 3px; }
   #incidents .when { color: var(--dim); margin-right: 8px; }
   .node text { font-size: 12px; fill: var(--fg); pointer-events: none; }
   .node .sub { fill: var(--dim); font-size: 11px; }
@@ -72,13 +72,13 @@
   .node.new rect { animation: pulse 1.2s ease-out 2; }
   @keyframes pulse { 0% { filter: drop-shadow(0 0 0 var(--red)); } 50% { filter: drop-shadow(0 0 10px var(--red)); } 100% { filter: none; } }
   .proc rect { fill: rgba(121,192,255,.035); stroke: #30363d; stroke-dasharray: 4 3; }
-  .proc text { fill: var(--dim); font-size: 12px; }
+  .plabel { fill: var(--dim); font-size: 12px; paint-order: stroke; stroke: #0d1117; stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
   .edge { fill: none; stroke: #6e7681; stroke-width: 1.6; }
   .edge.mutex { stroke-dasharray: 6 4; } .edge.join { stroke-dasharray: 2 4; }
   .edge.dead { stroke: var(--red); stroke-width: 2.6; }
   .edge.starve { stroke: var(--orange); stroke-dasharray: 3 5; stroke-width: 2; }
   .edge.guess { opacity: .55; }
-  .elabel { font-size: 11px; fill: var(--dim); paint-order: stroke; stroke: #0d1117; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+  .elabel { font-size: 11px; fill: var(--dim); paint-order: stroke; stroke: #0d1117; stroke-width: 6px; stroke-linejoin: round; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -96,8 +96,8 @@
       <marker id="arrRed" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7b72"/></marker>
       <marker id="arrOr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3b341"/></marker>
     </defs><g id="view"><g id="procs"></g><g id="edges"></g><g id="nodes"></g><g id="labels"></g></g></svg>
-    <div id="legend">arrow = <b>waits for</b> &nbsp;·&nbsp; solid: message &nbsp; dashed: mutex &nbsp; dotted: join &nbsp;·&nbsp;
-      <b style="color:var(--red)">red</b>: deadlock &nbsp; <b style="color:var(--orange)">orange</b>: priority inversion &nbsp;
+    <div id="legend">arrow = <b>waits for</b> &nbsp;·&nbsp; solid: message &nbsp; dashed: mutex &nbsp; dotted: join &nbsp; faint: server thread inferred &nbsp;·&nbsp;
+      <b style="color:var(--red)">red</b>: deadlock &nbsp; <b style="color:var(--orange)">orange</b>: priority inversion (orange arrow: has the CPU) &nbsp;
       <b style="color:var(--purple)">purple</b>: bottleneck &nbsp;·&nbsp; drag to pan, wheel to zoom, click a thread</div>
     <div id="drop">Drop a report from <span class="mono">&nbsp;blockmap -j&nbsp;</span> here,<br>or start <span class="mono">&nbsp;tools/blockmap-view.py&nbsp;</span> for live mode.</div>
   </div>
@@ -139,8 +139,14 @@ function model(r) {
     if (w.deadlocked) from.dead = true;
     waitOf.set(from.k, w);
     let targets = w.waits_on || [];
+    // An inversion names the one server thread its verdict rests on; the other possible servers
+    // stay in the chain panel, so a running thread is not drawn as if it were being waited on.
+    if (w.inversion_behind && targets.length > 1) {
+      for (const t of targets) add(t);           // still drawn (the thread with the CPU may be one of them)
+      targets = targets.filter((t) => key(t) === key(w.inversion_behind));
+    }
     if (!targets.length && w.server_pid) {         // a request parked at a server with no thread on it
-      const p = { pid: w.server_pid, tid: 0, process: procName(r, w.server_pid), name: 'no thread working', state: 'PARKED', prio: 0, real_prio: 0, blocked_ms: 0 };
+      const p = { pid: w.server_pid, tid: 0, process: w.server_process || procName(r, w.server_pid), name: 'no thread working', state: 'PARKED', prio: 0, real_prio: 0, blocked_ms: 0 };
       targets = [p];
     }
     for (const t of targets) {
@@ -350,13 +356,32 @@ function draw(m, { refit } = {}) {
   const ns = [...m.nodes.values()];
   const byPid = new Map();
   for (const n of ns) { const a = byPid.get(n.pid) || []; a.push(n); byPid.set(n.pid, a); }
+  // Where arrows start and end, so a process name is not written where one meets its box.
+  const heads = m.edges.flatMap((e) => { const a = m.nodes.get(e.from), b = m.nodes.get(e.to); return [edgePoint(b, a), edgePoint(a, b)]; });
   for (const [pid, list] of byPid) {                // process boxes
     const x0 = Math.min(...list.map((n) => n.x)) - NW / 2 - 14, x1 = Math.max(...list.map((n) => n.x)) + NW / 2 + 14;
-    const y0 = Math.min(...list.map((n) => n.y)) - NH / 2 - 30, y1 = Math.max(...list.map((n) => n.y)) + NH / 2 + 12;
+    let y0 = Math.min(...list.map((n) => n.y)) - NH / 2 - 30, y1 = Math.max(...list.map((n) => n.y)) + NH / 2 + 12;
+    const name = `${list[0].t.process}  (pid ${pid})`, nameW = name.length * 7.2 + 20;
+    const hits = (ty) => heads.filter(([hx, hy]) => hx > x0 - 6 && hx < x0 + nameW && Math.abs(hy - ty) < 16).length;
+    let ty = y0 + 18;
+    if (hits(ty) && hits(y1 + 14) < hits(ty)) { y0 += 18; y1 += 22; ty = y1 - 8; }   // name at the bottom instead
     const g = el('g', { class: 'proc' }, gp);
     el('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 10 }, g);
-    el('text', { x: x0 + 10, y: y0 + 18 }, g).textContent = `${list[0].t.process}  (pid ${pid})`;
+    // On the label layer with a dark halo, so an arrow passing over it never hides the name.
+    el('text', { x: x0 + 10, y: ty, class: 'plabel' }, gl).textContent = name;
   }
+  const segs = m.edges.map((e) => { const a = m.nodes.get(e.from), b = m.nodes.get(e.to); return [a.x, a.y, b.x, b.y, e]; });
+  // How many other arrows (as straight lines) cross a label's box centred at (cx, cy).
+  const crossings = (cx, cy, hw, self) => {
+    let c = 0;
+    for (const [ax, ay, bx, by, e] of segs) {
+      for (let k = 0; k <= 20; k++) {
+        const px = ax + (bx - ax) * k / 20, py = ay + (by - ay) * k / 20;
+        if (Math.abs(px - cx) < hw && Math.abs(py - cy) < 9) { c++; break; }
+      }
+    }
+    return c;
+  };
   for (const e of m.edges) {
     const a = m.nodes.get(e.from), b = m.nodes.get(e.to);
     const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
@@ -365,11 +390,26 @@ function draw(m, { refit } = {}) {
     el('path', { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, class: cls,
       'marker-end': `url(#${e.dead ? 'arrRed' : e.kind === 'starve' ? 'arrOr' : 'arr'})` }, ge);
     // A label must not sit on a box: move it just above or below any box it would touch.
-    let ly = my - 4;
-    const half = e.kind === 'starve' ? 90 : 28;
-    for (const n of ns) if (Math.abs(mx - n.x) < NW / 2 + half && Math.abs(ly - 4 - n.y) < NH / 2 + 9) ly = n.y + (ly - 4 >= n.y ? NH / 2 + 16 : -NH / 2 - 7);
-    if (e.kind === 'starve') el('text', { x: mx, y: ly, class: 'elabel', 'text-anchor': 'middle' }, gl).textContent = 'has the CPU, keeps it waiting';
-    else if (!e.certain && Math.hypot(x2 - x1, y2 - y1) > 90) el('text', { x: mx, y: ly, class: 'elabel', 'text-anchor': 'middle' }, gl).textContent = 'inferred';
+    // One of several threads that could serve the request: say so, so it does not read as a plain wait.
+    const several = (e.w.waits_on || []).length > 1 && !e.w.inversion_behind;
+    const text = e.kind === 'starve' ? 'has the CPU, keeps it waiting'
+      : several ? 'possible server'
+      : !e.certain && Math.hypot(x2 - x1, y2 - y1) > 90 ? 'inferred' : '';
+    if (!text) continue;
+    const half = text.length * 3.2 + 6;
+    const onBox = (lx, ly) => ns.some((n) => Math.abs(lx - n.x) < NW / 2 + half && Math.abs(ly - 4 - n.y) < NH / 2 + 9);
+    // Candidate spots along and beside the arrow; the first with no box under it and the fewest
+    // other arrows through it wins.
+    const ux = (x2 - x1), uy = (y2 - y1), ul = Math.hypot(ux, uy) || 1;
+    const cands = [];
+    for (const t of [0, -0.15, 0.15, -0.3, 0.3]) for (const off of [-4, 14, -22, 30, -38, 46, -54])
+      for (const sx of [0, -half * 0.9, half * 0.9]) cands.push([mx + ux * t + sx, my + uy * t + off]);
+    let best = null, bestScore = Infinity;
+    for (const [lx, ly] of cands) {
+      const sc = (onBox(lx, ly) ? 100 : 0) + crossings(lx, ly - 4, half, e) * 10 + Math.hypot(lx - mx, ly - my) / 12;
+      if (sc < bestScore) { bestScore = sc; best = [lx, ly]; }
+    }
+    el('text', { x: best[0], y: best[1], class: 'elabel', 'text-anchor': 'middle' }, gl).textContent = text;
   }
   for (const n of ns) {
     const t = n.t;

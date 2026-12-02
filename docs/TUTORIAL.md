@@ -13,7 +13,25 @@ What you learn:
 - how a send cycle deadlocks, and how to read it in `pidin`;
 - how the kernel exposes thread state through `/proc/<pid>/ctl` and `DCMD_PROC_TIDSTATUS`.
 
-Tested on 2026-11-30 with QNX SDP 8.0 (qcc, GCC 12.2.0) on Ubuntu 26.04 under WSL2, QEMU 10.2.
+Tested on 2026-11-30 and again on 2026-12-02 with QNX SDP 8.0 (qcc, GCC 12.2.0) on Ubuntu 26.04
+under WSL2, QEMU 10.2, without KVM.
+
+## Prerequisites
+
+- A Linux x86_64 machine with `ssh`, `ssh-keygen`, `git` and `make`.
+- QNX SDP 8.0 in your home folder (step 1).
+- QEMU's `qemu-system-x86_64`. With root: `sudo apt install qemu-system-x86` (Debian/Ubuntu).
+  **Without root**, unpack the distro packages into your home folder:
+  ```
+  mkdir -p ~/qemu-debs ~/qemu && cd ~/qemu-debs
+  apt-get download qemu-system-x86 qemu-system-common qemu-system-data seabios
+  for d in *.deb; do dpkg-deb -x "$d" ~/qemu; done
+  LD_LIBRARY_PATH=~/qemu/usr/lib/x86_64-linux-gnu ldd ~/qemu/usr/bin/qemu-system-x86_64 | grep 'not found'
+  ```
+  `apt-get download` needs no root. Download and unpack the same way every library the last
+  line reports (on Ubuntu with QEMU 10.2: libslirp0, libfdt1, libaio1t64, liburing2,
+  libjpeg-turbo8, libpmem1, libndctl6, libdaxctl1, libibverbs1, librdmacm1t64, libnl-3-200,
+  libnl-route-3-200), until it reports nothing. Step 3 shows how to start this QEMU.
 
 ## 1. Get QNX SDP 8.0
 
@@ -59,6 +77,10 @@ qemu-system-x86_64 -cpu max -smp 2 -m 1G \
   -kernel output/ifs.bin -nographic -serial mon:stdio
 ```
 
+With the unpacked QEMU from the prerequisites, start the same command as
+`LD_LIBRARY_PATH=~/qemu/usr/lib/x86_64-linux-gnu ~/qemu/usr/bin/qemu-system-x86_64 -L ~/qemu/usr/share/qemu -L ~/qemu/usr/share/seabios -cpu max ...`
+(the `-L` options point QEMU at its firmware).
+
 Two details that cost time if you miss them:
 - **`-cpu max`**: QNX 8.0 did not boot on QEMU's default CPU model in our tests (it stopped
   after SeaBIOS with no output). If `/dev/kvm` is writable for you, `--enable-kvm --cpu host`
@@ -66,7 +88,7 @@ Two details that cost time if you miss them:
 - **`romfile=`** on the network device: without it QEMU looks for a network boot ROM that a
   minimal QEMU install may not have, and refuses to start.
 
-After about 30 seconds the console shows `Startup complete`. In another terminal:
+After a few seconds (5 to 30, depending on the machine) the console shows `Startup complete`. In another terminal:
 
 ```
 ssh -i ~/qnx-vm/demo-key -p 2222 -o StrictHostKeyChecking=no root@127.0.0.1
@@ -128,13 +150,13 @@ On the target:
 ```
 # cd /data/home/root
 # ./deadlock &
-navd 3657749, mapd 3661846
+navd 10592278, mapd 10604567
 # pidin | grep deadlock
- 3657749   1 ./deadlock                    10r SEND           3661846
- 3661846   1 ./deadlock                    10r REPLY          3657749
+ 10592278   1 ./deadlock                    10r SEND           10604567
+ 10604567   1 ./deadlock                    10r REPLY          10592278
 ```
 
-Read it: navd (3657749) is SEND-blocked on mapd, meaning mapd has not received its message;
+Read it: navd (10592278) is SEND-blocked on mapd, meaning mapd has not received its message;
 mapd is REPLY-blocked on navd, meaning navd received mapd's message and has not replied. Each
 waits for the other. With two processes you can see it at a glance; on a real system with a
 hundred processes you follow these chains by hand.
@@ -157,20 +179,32 @@ On the target:
 blockmap: 117 threads in 22 processes, 3 waiting on another thread or server
 
 DEADLOCK: 2 threads can never run again
-  deadlock (3657749-1) prio 10  sent, not yet received by deadlock (3661846-1)  for 4.1 s
-  deadlock (3661846-1) prio 10  waiting for a reply from deadlock (3657749-1)  for 4.1 s
+  deadlock (10592278-1) prio 10  sent, not yet received by deadlock (10604567-1)  for 4.1 s
+  deadlock (10604567-1) prio 10  waiting for a reply from deadlock (10592278-1)  for 4.1 s
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 555.4 s
+# echo $?
+1
 ```
 
+The thread and process counts and the ids will differ on your image. The WAITING line is
+normal: it is the shell on the serial console, whose read is held by the serial driver until
+someone types. blockmap lists it because it is waiting on another process, but it is not in a
+cycle, so it is not a problem.
+
 Its exit status is 1 when it finds a deadlock or a priority inversion, so it can run in a
-test script. `blockmap -w 2 -o /data/hangs` watches quietly and saves a snapshot each time a
-new deadlock appears; `blockmap -f snapshot` analyses that file later, on any computer.
+test script. `blockmap -w 2 -o /data/hangs` watches quietly (it creates the folder) and saves
+a snapshot and a report each time a new deadlock appears; `blockmap -f snapshot` analyses that
+file later, on any computer.
 
 ## 7. How it works: thread state from /proc
 
 Every process has a control file, `/proc/<pid>/ctl`. Opening it and asking
 `DCMD_PROC_TIDSTATUS` returns one thread's status: its state (`STATE_SEND`, `STATE_REPLY`,
 `STATE_MUTEX`...), its effective and real priority, and a `blocked` union that says what it is
-waiting on. For SEND and REPLY that is the server's process id and channel id:
+waiting on. For SEND and REPLY that is the server's process id and channel id. Try it: save
+this as `tidstatus.c`.
 
 ```c
 #include <devctl.h>
@@ -178,27 +212,73 @@ waiting on. For SEND and REPLY that is the server's process id and channel id:
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include <sys/procfs.h>
 #include <sys/states.h>
 
+static const char *state_name(int s)
+{
+    switch (s) {
+    case STATE_RUNNING: return "RUNNING";
+    case STATE_READY: return "READY";
+    case STATE_RECEIVE: return "RECEIVE";
+    case STATE_SEND: return "SEND";
+    case STATE_REPLY: return "REPLY";
+    case STATE_MUTEX: return "MUTEX";
+    case STATE_JOIN: return "JOIN";
+    case STATE_NANOSLEEP: return "NANOSLEEP";
+    case STATE_SIGWAITINFO: return "SIGWAITINFO";
+    default: return "other";
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s <pid>\n", argv[0]);
+        return 2;
+    }
     char path[64];
     snprintf(path, sizeof path, "/proc/%s/ctl", argv[1]);
     int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        perror(path);
+        return 1;
+    }
     procfs_status st;
     for (int tid = 1;; tid = st.tid + 1) {
         memset(&st, 0, sizeof st);
         st.tid = tid;               /* returns this thread, or the next higher one */
         if (devctl(fd, DCMD_PROC_TIDSTATUS, &st, sizeof st, NULL) != EOK) break;
-        printf("tid %d state %d prio %d", st.tid, st.state, st.priority);
+        printf("tid %d  %-8s prio %d", st.tid, state_name(st.state), st.priority);
         if (st.state == STATE_SEND || st.state == STATE_REPLY)
             printf("  waiting on pid %d chid %d", st.blocked.connect.pid, st.blocked.connect.chid);
         printf("\n");
     }
+    close(fd);
     return 0;
 }
 ```
+
+Build it on the host, copy it in, and run it on each of the two deadlocked processes (the ids
+`./deadlock` printed in step 5):
+
+```
+qcc -Vgcc_ntox86_64 -o tidstatus tidstatus.c
+scp -i ~/qnx-vm/demo-key -P 2222 tidstatus root@127.0.0.1:/data/home/root/
+```
+
+On the target:
+
+```
+# ./tidstatus 10592278
+tid 1  SEND     prio 10  waiting on pid 10604567 chid 1
+# ./tidstatus 10604567
+tid 1  REPLY    prio 10  waiting on pid 10592278 chid 1
+```
+
+That is the whole cycle in two lines: each process waits on the other's channel. blockmap
+does this for every process in `/proc`, then follows the arrows.
 
 Three things we found on QNX 8.0 that the documentation does not tell you:
 - `last_chid` in the thread status is deprecated and reads -1, so the kernel no longer says

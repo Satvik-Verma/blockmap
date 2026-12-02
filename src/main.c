@@ -20,6 +20,8 @@
 #include <unistd.h>
 #include <time.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <errno.h>
 
 #ifdef __QNXNTO__
 int bm_collect(bm_snapshot_t *s, char *err, size_t errlen);   /* source_qnx.c */
@@ -190,6 +192,36 @@ static int record_incident(const bm_snapshot_t *s, const char *dir, unsigned lon
     return saved;
 }
 
+/* The flight recorder's folder: created (with parents) if missing, and proved writable before
+ * watching starts, so a hang days later is never lost to a typo or a missing /data/hangs. */
+static int prepare_outdir(const char *dir)
+{
+    char path[512];
+    size_t len = strlen(dir);
+    if (len == 0 || len >= sizeof path - 32) { fprintf(stderr, "blockmap: -o needs a folder name\n"); return -1; }
+    memcpy(path, dir, len + 1);
+    for (char *p = path + 1; ; p++) {
+        if (*p == '/' || *p == '\0') {
+            char was = *p;
+            *p = '\0';
+            struct stat st;
+            /* An existing folder is fine even where mkdir fails for another reason (read-only /proc). */
+            if (mkdir(path, 0755) != 0 && !(stat(path, &st) == 0 && S_ISDIR(st.st_mode))) {
+                fprintf(stderr, "blockmap: cannot create %s: %s\n", path, strerror(errno));
+                return -1;
+            }
+            *p = was;
+            if (was == '\0') break;
+        }
+    }
+    snprintf(path, sizeof path, "%s/.blockmap-write-test", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) { fprintf(stderr, "blockmap: cannot write in %s: %s\n", dir, strerror(errno)); return -1; }
+    fclose(f);
+    remove(path);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *file = NULL, *outdir = NULL;
@@ -221,6 +253,7 @@ int main(int argc, char **argv)
             return c == 'h' ? 0 : 2;
         }
     }
+    if (outdir && prepare_outdir(outdir) != 0) return 2;
     bm_snapshot_t s;
     if (file) {
         char *text = slurp(file);

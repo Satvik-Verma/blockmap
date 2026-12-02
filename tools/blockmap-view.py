@@ -2,11 +2,12 @@
 """blockmap-view: the visual view of blockmap, on the host. Python 3 standard library only.
 
 Live, from a QNX target over ssh (runs `blockmap -j` there every few seconds):
-    tools/blockmap-view.py --ssh "ssh -p 2222 -i vm/key root@127.0.0.1"
+    tools/vm.sh view                     # the QEMU image from tools/quickstart.sh
+    tools/blockmap-view.py --ssh "ssh -p 2222 -i vm/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1"
 From files (a JSON report from `blockmap -j`, or a snapshot from `blockmap -s`, which is
 analysed with the host build of blockmap):
     tools/blockmap-view.py report.json  snap1.txt ...
-Then open http://127.0.0.1:8765/ . The page (viewer/index.html) also works without this
+Then open http://127.0.0.1:8765/ (another port: --port N). The page (viewer/index.html) also works without this
 helper: open it directly and drop a JSON report onto it.
 SPDX-License-Identifier: Apache-2.0
 """
@@ -28,9 +29,12 @@ def add_report(report, label):
         state['error'] = None
 
 
-def parse_output(out, rc):
+def parse_output(out, rc, err='', via_ssh=False):
     if rc not in (0, 1):                      # 1 means "found a deadlock or inversion", not a failure
-        raise RuntimeError(f'blockmap exited with {rc}')
+        last = ' '.join(err.strip().splitlines()[-2:])[:300]
+        if via_ssh and rc == 255:             # ssh's own failure, not blockmap's
+            raise RuntimeError(f'ssh could not reach the target: {last or "no message"}')
+        raise RuntimeError(f'blockmap exited with {rc}' + (f': {last}' if last else ''))
     return json.loads(out)
 
 
@@ -41,18 +45,23 @@ def load_file(path):
     if not os.access(HOST_BLOCKMAP, os.X_OK):
         sys.exit(f'{path} is a snapshot; build the host blockmap first (make test), or pass blockmap -j output')
     r = subprocess.run([HOST_BLOCKMAP, '-j', '-f', path], capture_output=True, text=True)
-    return parse_output(r.stdout, r.returncode)
+    return parse_output(r.stdout, r.returncode, r.stderr)
 
 
 def poll_ssh(ssh, remote, every):
-    cmd = shlex.split(ssh) + [remote]
+    # BatchMode: never stop at a password or host-key question (there is no terminal to answer it).
+    cmd = shlex.split(ssh)
+    cmd = cmd[:1] + ['-o', 'BatchMode=yes'] + cmd[1:] + [remote]
     while True:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(10, every * 4))
-            add_report(parse_output(r.stdout, r.returncode), 'live')
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(10, every * 4), stdin=subprocess.DEVNULL)
+            add_report(parse_output(r.stdout, r.returncode, r.stderr, via_ssh=True), 'live')
         except Exception as e:                # keep polling; the page shows the error
+            msg = str(e)[:320]
             with lock:
-                state['error'] = f'{type(e).__name__}: {str(e)[:200]}'
+                if msg != state['error']:
+                    print(f'blockmap-view: {msg}', file=sys.stderr, flush=True)
+                state['error'] = msg
         time.sleep(every)
 
 
@@ -91,7 +100,7 @@ def main():
     ap.add_argument('--ssh', help='ssh command for the target, e.g. "ssh -p 2222 -i vm/key root@127.0.0.1"')
     ap.add_argument('--remote', default='/data/home/root/blockmap -j', help='command run on the target')
     ap.add_argument('--every', type=float, default=2.0, help='seconds between live polls')
-    ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--port', type=int, default=8765, help='local port for the page (default 8765)')
     a = ap.parse_args()
     if not a.ssh and not a.files:
         ap.error('give --ssh for live mode, or report/snapshot files')

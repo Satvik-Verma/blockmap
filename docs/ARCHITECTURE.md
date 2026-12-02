@@ -42,7 +42,7 @@ process.
 QNX 8.0 deprecated `last_chid`, so the kernel no longer says which server thread received a
 client's message. blockmap narrows the candidates: threads of the server process that are not
 idle in MsgReceive, not interrupt threads, and not themselves waiting on the client. One
-candidate makes a certain edge; several make a set of possibilities, drawn dashed and
+candidate makes a certain edge; several make a set of possibilities, drawn dashed in the DOT output, faint in the visual view, and
 reported as "server thread inferred". None means the server has parked the request (for
 example a blocking read) and no thread is working on it.
 

@@ -2,6 +2,7 @@
 # Runs the QNX 8.0 QEMU image with no root on the host: user-mode networking, ssh forwarded to
 # 127.0.0.1:2222. (QNX's own `mkqnximage --run` wants a bridged network set up with sudo.)
 #   tools/vm.sh start | stop | status | ssh [command...] | push <file>... (to /data/home/root)
+#   tools/vm.sh view [--port N] [--every S]   the visual view, live from this VM (needs blockmap pushed)
 # Defaults live inside this checkout (vm/image, vm/key; tools/quickstart.sh creates them).
 # Overrides: VM_DIR (mkqnximage directory), VM_KEY (ssh private key), VM_PORT (default 2222),
 # QEMU_ROOT (a QEMU unpacked from distro packages, if qemu-system-x86_64 is not installed).
@@ -45,6 +46,9 @@ start)
 stop)   running && kill "$(cat "$PIDFILE")" && echo stopped || echo "not running"; rm -f "$PIDFILE" ;;
 status) running && echo "running (pid $(cat "$PIDFILE"))" || echo "not running" ;;
 ssh)    shift; ssh "${SSH_OPTS[@]}" root@127.0.0.1 "$@" ;;
+view)   shift
+        running || { echo "the VM is not running; start it with tools/vm.sh start" >&2; exit 1; }
+        exec python3 "$REPO/tools/blockmap-view.py" --ssh "ssh $(printf "%q " "${SSH_OPTS[@]}")root@127.0.0.1" "$@" ;;
 push)   shift; scp -q -i "$VM_KEY" -P "$PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$@" root@127.0.0.1:/data/home/root/ ;;
-*)      echo "usage: vm.sh start|stop|status|ssh [command]|push <files>" >&2; exit 2 ;;
+*)      echo "usage: vm.sh start|stop|status|ssh [command]|push <files>|view [--port N]" >&2; exit 2 ;;
 esac

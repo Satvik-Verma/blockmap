@@ -236,9 +236,25 @@ static void test_fresh(void)
     bm_mark_fresh(&s, &a, prev, n);
     CHECK(!a.nodes[1].fresh && !a.nodes[2].fresh && !a.nodes[3].fresh && a.nodes[4].fresh);
     CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
-    CHECK(strstr(out, "cli/c4 (2-4) prio 10  sent, not yet received by srv/worker (1-1)  NEW") != NULL);
+    CHECK(strstr(out, "cli/c4 (2-4) prio 10  sent, not yet received by srv/worker (1-1)  for 0.1 s  NEW") != NULL);
     /* Longest-blocked first in WAITING. */
     CHECK(strstr(out, "cli/c1") < strstr(out, "cli/c2") && strstr(out, "cli/c3") < strstr(out, "cli/c4"));
+    done(&s, &a);
+}
+
+static void test_bottleneck_in_deadlock(void)
+{
+    bm_snapshot_t s; bm_analysis_t a; char out[8192], err[160];
+    /* A mutex cycle, with main joining one of the pair: the busiest thread is in the deadlock. */
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, "P 5 demo\nT 5 1 JOIN 10 10 1000 join:2 main\n"
+        "T 5 2 MUTEX 10 10 900 mutex:5:3:10 writer\nT 5 3 MUTEX 10 10 900 mutex:5:2:18 reader\n", err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(bm_render_text(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "waiting for a mutex held by demo/reader (5-3)  for 0.9 s") != NULL);
+    CHECK(strstr(out, "(itself in the deadlock above)") != NULL);
+    CHECK(bm_render_json(&s, &a, out, sizeof out) > 0);
+    CHECK(strstr(out, "\"deadlocked\":true,\"thread\"") != NULL);
     done(&s, &a);
 }
 
@@ -287,6 +303,7 @@ int main(void)
     test_inversion_same_process();
     test_wrap();
     test_fresh();
+    test_bottleneck_in_deadlock();
     test_format();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
