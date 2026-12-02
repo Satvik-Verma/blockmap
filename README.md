@@ -24,7 +24,7 @@ Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
 | Priority inversion | a priority-50 thread waiting on a server at 10 that a priority-30 thread starves, over a fixed-priority channel (`demo_inversion.c`); with `inherit`, the same program reports nothing |
 | Bottleneck | six clients queued behind one slow storage thread (`demo_bottleneck.c`) |
 | Parked requests | a shell whose read is held by the serial driver, with no thread working on it |
-| A deadlock hidden in a busy system | 24-stage pipeline, 36 client threads, one 3-server cycle: reports exactly the 9 stuck threads and calls the rest slow-but-moving; about 190 threads analysed in 0.06 s on emulated QEMU (`demo_stress.c`) |
+| A deadlock hidden in a busy system | 24-stage pipeline, 36 client threads, one 3-server cycle: reports exactly the 9 stuck threads and calls the rest slow-but-moving; about 190 threads analysed in under a tenth of a second on emulated QEMU (`demo_stress.c`; timings in [docs/qnx-run.txt](docs/qnx-run.txt)) |
 
 Exit status 1 when a deadlock or priority inversion is found, so it can run in a test rig.
 
@@ -67,8 +67,8 @@ works where those cannot reach.
 views need the `qconn` agent on the target and an IP link from a host, and QNX's own `qconn`
 page says not to include it on systems deployed to customers, so nobody can attach when it
 happens. A kernel trace would mean running the instrumented kernel and capturing at the right
-moment. With blockmap, the unit runs `blockmap -w 2 -o /data/hangs` (one scan of about 190 threads took 0.06 s, even on
-emulated QEMU). The next time
+moment. With blockmap, the unit runs `blockmap -w 2 -o /data/hangs` (one scan of about 190 threads takes under a tenth of a second,
+even on emulated QEMU). The next time
 it freezes, the snapshot and the report are saved the moment the cycle appears. A technician
 copies one small text file off the unit, and on a laptop, with no QNX target attached,
 `blockmap -f` names the cycle, the threads in it and how long each has waited.
@@ -102,7 +102,13 @@ blockmap -s > snap    save a snapshot; analyse it anywhere with blockmap -f snap
 blockmap -w 2 -o DIR  flight recorder: save each new incident to DIR
 blockmap -c           check the mutex-owner decoding on this system
 ```
-Visual view on the host: `tools/blockmap-view.py` (see above).
+The examples say `blockmap`: use the path you copied it to. On the quickstart and tutorial
+image that is `/data/home/root/blockmap`, which is not on the shell's search path, so
+`cd /data/home/root` and type `./blockmap -w 2 -o /data/hangs`. To analyse a saved snapshot on a
+Linux computer, `make build/blockmap` builds the host version (`build/blockmap -f snap`).
+With two unrelated deadlocks at once, the report lists them apart ("deadlock 1 of 2").
+Visual view on the host: `tools/blockmap-view.py` (see above); it also opens a snapshot or a
+report the flight recorder saved.
 Run it as root (or with the PROCMGR_AID_XPROCESS_QUERY and _MEM_READ abilities) to see every
 process and mutex owners. `blockmap -c` checks the mutex-owner decoding on the running system
 (see below). Under load, run it above the busy threads: `on -p 60 blockmap`.

@@ -42,10 +42,22 @@ def load_file(path):
     text = open(path, encoding='utf-8', errors='replace').read()
     if text.lstrip().startswith('{'):
         return json.loads(text)
+    if text.lstrip().startswith('blockmap:'):
+        # A text report (the flight recorder's .txt, or blockmap's screen output). The graph
+        # needs the data: use the snapshot the recorder saved beside it.
+        snap = os.path.splitext(path)[0] + '.snap'
+        if os.path.exists(snap):
+            print(f'blockmap-view: {os.path.basename(path)} is a text report; using {os.path.basename(snap)} saved with it', file=sys.stderr)
+            return load_file(snap)
+        sys.exit(f'{path} is a text report, which has no data to draw. Pass the .snap file the flight recorder '
+                 'saved with it, a snapshot from blockmap -s, or the output of blockmap -j.')
     if not os.access(HOST_BLOCKMAP, os.X_OK):
         sys.exit(f'{path} is a snapshot; build the host blockmap first (make test), or pass blockmap -j output')
     r = subprocess.run([HOST_BLOCKMAP, '-j', '-f', path], capture_output=True, text=True)
-    return parse_output(r.stdout, r.returncode, r.stderr)
+    try:
+        return parse_output(r.stdout, r.returncode, r.stderr)
+    except (RuntimeError, ValueError) as e:
+        sys.exit(f'{path} is not a blockmap -j report or a blockmap -s snapshot ({str(e)[:200]})')
 
 
 def poll_ssh(ssh, remote, every):
@@ -104,13 +116,16 @@ def main():
     a = ap.parse_args()
     if not a.ssh and not a.files:
         ap.error('give --ssh for live mode, or report/snapshot files')
-    if a.ssh:
-        state['mode'], state['source'] = 'live', a.remote
-        threading.Thread(target=poll_ssh, args=(a.ssh, a.remote, a.every), daemon=True).start()
+    try:
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', a.port), Handler)   # local only
+    except OSError as e:
+        sys.exit(f'blockmap-view: port {a.port} on this computer is not free ({e.strerror}). Choose another with --port N, for example --port {a.port + 1}.')
     for f in a.files:
         add_report(load_file(f), os.path.basename(f))
         state['source'] = state['source'] or ', '.join(os.path.basename(x) for x in a.files)
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', a.port), Handler)   # local only
+    if a.ssh:
+        state['mode'], state['source'] = 'live', a.remote
+        threading.Thread(target=poll_ssh, args=(a.ssh, a.remote, a.every), daemon=True).start()
     print(f'blockmap-view: http://127.0.0.1:{a.port}/  ({state["mode"]}; Ctrl+C to stop)', flush=True)
     try:
         srv.serve_forever()

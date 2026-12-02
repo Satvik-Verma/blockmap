@@ -52,6 +52,7 @@ typedef struct {
     int certain;               /* 1 when exactly one thread can unblock it */
     int deadlocked;            /* 1 when nothing that could unblock it can ever run */
     int deadlock_certain;      /* 1 when that conclusion used only certain edges */
+    int deadlock_group;        /* 1..deadlocks: which separate deadlock it is in (0 if none) */
     int inversion_holder;      /* index of the lower-priority thread it is stuck behind, or -1 */
     int chain_len;             /* number of waiters stacked behind this thread, transitively */
     int fresh;                 /* watch mode: this wait was not there at the previous refresh */
@@ -61,6 +62,7 @@ typedef struct {
     bm_node_t *nodes;
     size_t n;
     int deadlocked_threads;
+    int deadlocks;             /* separate deadlocks: groups of stuck threads with no wait between them */
     int inversions;
 } bm_analysis_t;
 

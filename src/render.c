@@ -68,16 +68,26 @@ int bm_render_text(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
     put(&b, "blockmap: %zu threads in %zu processes, %d waiting on another thread or server\n", s->nthreads, s->nprocs, waiting);
 
     if (a->deadlocked_threads) {
-        put(&b, "\nDEADLOCK: %d threads can never run again\n", a->deadlocked_threads);
-        for (size_t i = 0; i < a->n; i++) {
-            const bm_node_t *n = &a->nodes[i];
-            if (!n->deadlocked) continue;
-            label(s, (int)i, l1, sizeof l1);
-            put(&b, "  %s prio %d  %s ", l1, s->threads[i].prio, why(&s->threads[i]));
-            put_cands(&b, s, n, &s->threads[i]);
-            put_age(&b, &s->threads[i]);
-            if (n->fresh) put(&b, "  NEW");
-            put(&b, "%s\n", n->deadlock_certain ? "" : "  [server thread inferred]");
+        if (a->deadlocks > 1)
+            put(&b, "\nDEADLOCK: %d threads can never run again, in %d separate deadlocks\n", a->deadlocked_threads, a->deadlocks);
+        else
+            put(&b, "\nDEADLOCK: %d threads can never run again\n", a->deadlocked_threads);
+        for (int g = 1; g <= a->deadlocks; g++) {
+            if (a->deadlocks > 1) {
+                int members = 0;
+                for (size_t i = 0; i < a->n; i++) members += a->nodes[i].deadlock_group == g;
+                put(&b, " deadlock %d of %d: %d threads\n", g, a->deadlocks, members);
+            }
+            for (size_t i = 0; i < a->n; i++) {
+                const bm_node_t *n = &a->nodes[i];
+                if (n->deadlock_group != g) continue;
+                label(s, (int)i, l1, sizeof l1);
+                put(&b, "  %s prio %d  %s ", l1, s->threads[i].prio, why(&s->threads[i]));
+                put_cands(&b, s, n, &s->threads[i]);
+                put_age(&b, &s->threads[i]);
+                if (n->fresh) put(&b, "  NEW");
+                put(&b, "%s\n", n->deadlock_certain ? "" : "  [server thread inferred]");
+            }
         }
     }
 
@@ -227,8 +237,8 @@ int bm_render_json(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
 {
     buf_t b = { out, outlen, 0, 0 };
     if (outlen) out[0] = '\0';
-    put(&b, "{\"threads\":%zu,\"processes\":%zu,\"deadlocked_threads\":%d,\"inversions\":%d,\"ok\":%s,",
-        s->nthreads, s->nprocs, a->deadlocked_threads, a->inversions, (a->deadlocked_threads || a->inversions) ? "false" : "true");
+    put(&b, "{\"threads\":%zu,\"processes\":%zu,\"deadlocked_threads\":%d,\"deadlocks\":%d,\"inversions\":%d,\"ok\":%s,",
+        s->nthreads, s->nprocs, a->deadlocked_threads, a->deadlocks, a->inversions, (a->deadlocked_threads || a->inversions) ? "false" : "true");
 
     put(&b, "\"waits\":[");
     int first = 1;
@@ -240,7 +250,7 @@ int bm_render_json(const bm_snapshot_t *s, const bm_analysis_t *a, char *out, si
         put(&b, "%s{\"thread\":", first ? "" : ",");
         first = 0;
         put_jthread(&b, s, (int)i);
-        put(&b, ",\"kind\":\"%s\",\"certain\":%s,\"deadlocked\":%s,", jkind(t), n->certain ? "true" : "false", n->deadlocked ? "true" : "false");
+        put(&b, ",\"kind\":\"%s\",\"certain\":%s,\"deadlocked\":%s,\"deadlock_group\":%d,", jkind(t), n->certain ? "true" : "false", n->deadlocked ? "true" : "false", n->deadlock_group);
         if (msg) {
             put(&b, "\"server_pid\":%d,\"server_process\":", t->on_pid);
             put_jstr(&b, bm_proc_name(s, t->on_pid));

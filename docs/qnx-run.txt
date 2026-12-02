@@ -153,3 +153,48 @@ DEADLOCK: 3 threads can never run again
   demo_mutex/main (1441813-1) prio 10  joining demo_mutex/writer (1441813-2)  for 2.1 s
   demo_mutex/writer (1441813-2) prio 10  waiting for a mutex held by demo_mutex/reader (1441813-3)  for 2.0 s
   demo_mutex/reader (1441813-3) prio 10  waiting for a mutex held by demo_mutex/writer (1441813-2)  for 2.0 s
+
+# Flight recorder, as in the tutorial (from /data/home/root)
+# ./blockmap -w 2 -o /data/hangs &
+# ./demo_deadlock &
+2026-12-02 08:30:25  deadlocked threads 2, priority inversions 0  saved /data/hangs/blockmap-20261202-083025.snap and .txt
+# ls /data/hangs
+blockmap-20261202-083025.snap
+blockmap-20261202-083025.txt
+# ./blockmap -f /data/hangs/*.snap | head -5
+blockmap: 116 threads in 23 processes, 3 waiting on another thread or server
+
+DEADLOCK: 2 threads can never run again
+  demo_deadlock/navd (1335318-1) prio 10  sent, not yet received by demo_deadlock/mapd (1343512-1)  for 1.0 s
+  demo_deadlock/mapd (1343512-1) prio 10  waiting for a reply from demo_deadlock/navd (1335318-1)  for 1.0 s
+
+## Two unrelated deadlocks at once (demo_deadlock and demo_mutex both running)
+# ./blockmap
+blockmap: 118 threads in 23 processes, 6 waiting on another thread or server
+
+DEADLOCK: 5 threads can never run again, in 2 separate deadlocks
+ deadlock 1 of 2: 2 threads
+  demo_deadlock/navd (1683477-1) prio 10  sent, not yet received by demo_deadlock/mapd (1695767-1)  for 3.0 s
+  demo_deadlock/mapd (1695767-1) prio 10  waiting for a reply from demo_deadlock/navd (1683477-1)  for 3.0 s
+ deadlock 2 of 2: 3 threads
+  demo_mutex/main (1683478-1) prio 10  joining demo_mutex/writer (1683478-2)  for 3.0 s
+  demo_mutex/writer (1683478-2) prio 10  waiting for a mutex held by demo_mutex/reader (1683478-3)  for 2.9 s
+  demo_mutex/reader (1683478-3) prio 10  waiting for a mutex held by demo_mutex/writer (1683478-2)  for 2.9 s
+
+WAITING
+  ksh (57351-1) prio 10  waiting for a reply from devc-ser8250 (49157): request held by the server, no thread working on it  for 99.5 s
+
+BOTTLENECK: 2 threads are waiting behind demo_mutex/writer (1683478-2) (itself in the deadlock above)
+
+## Scan time on the busy system (demo_stress running, 8 runs in a row)
+blockmap: 187 threads in 58 processes, 50 waiting on another thread or server
+    0.07s real     0.02s user     0.00s system
+    0.07s real     0.02s user     0.00s system
+    0.06s real     0.01s user     0.00s system
+    0.06s real     0.02s user     0.00s system
+    0.07s real     0.02s user     0.00s system
+    0.06s real     0.02s user     0.00s system
+    0.06s real     0.02s user     0.00s system
+    0.07s real     0.02s user     0.00s system
+(Emulated QEMU without KVM on a desktop PC; an earlier run of 12 gave 0.06 to 0.09 s. On a busier host
+the same scan has taken 0.1 s and, once, about a second: the emulator shares the host's CPU.)

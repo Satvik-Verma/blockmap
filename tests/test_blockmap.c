@@ -258,6 +258,35 @@ static void test_bottleneck_in_deadlock(void)
     done(&s, &a);
 }
 
+static void test_two_deadlocks(void)
+{
+    /* A message cycle in one pair of servers and a mutex cycle in another process, with main
+     * joining one of that pair: two deadlocks that share nothing, reported apart. */
+    bm_snapshot_t s; bm_analysis_t a; char err[128], out[4096];
+    bm_snapshot_init(&s);
+    CHECK(bm_snapshot_parse(&s, "P 300 navd\nP 400 mapd\nP 5 demo\n"
+        "T 300 1 REPLY 20 20 1 reply:400:1 main\nT 400 1 SEND 20 20 1 send:300:1 main\n"
+        "T 5 1 JOIN 10 10 900 join:2 main\nT 5 2 MUTEX 10 10 900 mutex:5:3:10 writer\nT 5 3 MUTEX 10 10 900 mutex:5:2:18 reader\n"
+        "T 5 4 RUNNING 10 10 -1 - idle\n", err, sizeof err) == 0);
+    CHECK(bm_analyse(&s, &a) == 0);
+    CHECK(a.deadlocked_threads == 5 && a.deadlocks == 2);
+    CHECK(a.nodes[idx(&s, 300, 1)].deadlock_group == 1 && a.nodes[idx(&s, 400, 1)].deadlock_group == 1);
+    CHECK(a.nodes[idx(&s, 5, 1)].deadlock_group == 2 && a.nodes[idx(&s, 5, 2)].deadlock_group == 2 && a.nodes[idx(&s, 5, 3)].deadlock_group == 2);
+    CHECK(a.nodes[idx(&s, 5, 4)].deadlock_group == 0);
+    bm_render_text(&s, &a, out, sizeof out);
+    CHECK(strstr(out, "DEADLOCK: 5 threads can never run again, in 2 separate deadlocks") != NULL);
+    CHECK(strstr(out, " deadlock 1 of 2: 2 threads\n  navd/main") != NULL);
+    CHECK(strstr(out, " deadlock 2 of 2: 3 threads\n  demo/main") != NULL);
+    bm_render_json(&s, &a, out, sizeof out);
+    CHECK(strstr(out, "\"deadlocks\":2") != NULL && strstr(out, "\"deadlock_group\":2") != NULL);
+    bm_analysis_free(&a); bm_snapshot_free(&s);
+    /* One deadlock keeps the plain heading. */
+    load("deadlock2.snap", &s, &a);
+    bm_render_text(&s, &a, out, sizeof out);
+    CHECK(a.deadlocks == 1 && strstr(out, "DEADLOCK: 3 threads can never run again\n") != NULL && strstr(out, "deadlock 1 of") == NULL);
+    bm_analysis_free(&a); bm_snapshot_free(&s);
+}
+
 static void test_format(void)
 {
     bm_snapshot_t s, s2; bm_analysis_t a; char out[8192], err[160];
@@ -304,6 +333,7 @@ int main(void)
     test_wrap();
     test_fresh();
     test_bottleneck_in_deadlock();
+    test_two_deadlocks();
     test_format();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

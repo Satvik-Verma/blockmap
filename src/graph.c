@@ -130,6 +130,27 @@ int bm_analyse(const bm_snapshot_t *s, bm_analysis_t *a)
     for (size_t i = 0; i < n; i++) a->deadlocked_threads += in[i];
     free(in);
 
+    /* 2b. Separate deadlocks: stuck threads joined by a wait are one deadlock; two cycles that
+     *     share no thread and no wait are two, and are reported apart. Label by flood fill
+     *     over the wait edges in both directions, numbering in thread order. */
+    for (size_t i = 0; i < n; i++) {
+        if (!a->nodes[i].deadlocked || a->nodes[i].deadlock_group) continue;
+        int g = ++a->deadlocks;
+        a->nodes[i].deadlock_group = g;
+        for (int grew = 1; grew;) {
+            grew = 0;
+            for (size_t j = 0; j < n; j++) {
+                bm_node_t *nd = &a->nodes[j];
+                if (!nd->deadlocked) continue;
+                for (int k = 0; k < nd->ncand; k++) {
+                    bm_node_t *c = &a->nodes[nd->cand[k]];
+                    if (nd->deadlock_group == g && !c->deadlock_group) { c->deadlock_group = g; grew = 1; }
+                    else if (c->deadlock_group == g && !nd->deadlock_group) { nd->deadlock_group = g; grew = 1; }
+                }
+            }
+        }
+    }
+
     /* 3. Priority inversion along certain edges (not reported inside a deadlock: there the
      *    problem is the cycle, not the priority). */
     for (size_t i = 0; i < n; i++) {

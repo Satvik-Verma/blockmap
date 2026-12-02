@@ -194,9 +194,11 @@ someone types. blockmap lists it because it is waiting on another process, but i
 cycle, so it is not a problem.
 
 Its exit status is 1 when it finds a deadlock or a priority inversion, so it can run in a
-test script. `blockmap -w 2 -o /data/hangs` watches quietly (it creates the folder) and saves
-a snapshot and a report each time a new deadlock appears; `blockmap -f snapshot` analyses that
-file later, on any computer.
+test script. Still in `/data/home/root`, `./blockmap -w 2 -o /data/hangs` watches quietly (it
+creates the folder) and saves a snapshot and a report each time a new deadlock appears. Try
+it: start it with `&`, run `./deadlock &` again, and after a few seconds `ls /data/hangs`
+shows a `.snap` and a `.txt`. `blockmap -f` on the `.snap` analyses it later, on any computer
+(`make build/blockmap` builds the Linux version in the clone).
 
 ## 7. How it works: thread state from /proc
 
