@@ -244,6 +244,22 @@ function layout(m, W, H) {
       const f = (d - 270) * 0.02;
       a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f;
     }
+    if (ns.length <= 40) for (const e of m.edges) {                                // boxes keep off arrows that are not theirs
+      const a = ns[idx.get(e.from)], b = ns[idx.get(e.to)];
+      const ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey;
+      if (len2 < 1) continue;
+      for (const n of ns) {
+        if (n === a || n === b) continue;
+        const t = Math.max(0.05, Math.min(0.95, ((n.x - a.x) * ex + (n.y - a.y) * ey) / len2));
+        // Distance in box units: a box is about five times wider than it is tall.
+        let dx = (n.x - (a.x + ex * t)) * 0.3, dy = n.y - (a.y + ey * t);
+        const d = Math.hypot(dx, dy) + 0.01;
+        if (d > 70) continue;
+        const f = (70 - d) * 0.45;
+        n.vx += dx / d * f / 0.3 * 0.5; n.vy += dy / d * f;
+        a.vx -= dx / d * f * 0.4; a.vy -= dy / d * f * 0.25; b.vx -= dx / d * f * 0.4; b.vy -= dy / d * f * 0.25;
+      }
+    }
     const cent = new Map();                                                        // process cohesion
     for (const n of ns) { const c = cent.get(n.pid) || { x: 0, y: 0, k: 0 }; c.x += n.x; c.y += n.y; c.k++; cent.set(n.pid, c); }
     for (const n of ns) {
