@@ -61,8 +61,8 @@ ls output        # ifs.bin (boot image) and disk-qemu.vmdk (disk)
 ```
 
 `--secure-procfs=no` leaves `/proc/<pid>` readable by root without extra abilities, which the
-tools below need. (The default is `yes`; on a production image you would grant the
-`PROCMGR_AID_XPROCESS_QUERY` ability to the inspecting tool instead.)
+tools below need. (The default is `yes`. This is a debugging setup: QNX's page on `/proc` says it is for debugging and
+should not be used in production systems to control or monitor processes and threads.)
 
 ## 3. Run it without root on the host
 
@@ -283,8 +283,8 @@ That is the whole cycle in two lines: each process waits on the other's channel.
 does this for every process in `/proc`, then follows the arrows.
 
 Three things we found on QNX 8.0 that the documentation does not tell you:
-- `last_chid` in the thread status is deprecated and reads -1, so the kernel no longer says
-  which server thread received a client's message; you get the server process and channel.
+- `last_chid` in the thread status reads -1 (the header marks it deprecated; the guide still lists
+  it), so it no longer says which server thread received a client's message; you get the server process and channel.
 - For a thread blocked on a mutex, `blocked.sync.id` is the address of the mutex's
   `__owner` word, 4 bytes into the `pthread_mutex_t` (pidin prints the start of the struct).
 - That `__owner` word holds the owning thread id in bits 0-15 and the low 15 bits of the

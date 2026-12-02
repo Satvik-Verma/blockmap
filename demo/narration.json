@@ -6,7 +6,7 @@
     {
       "id": "opening",
       "clip": "opening.mp4",
-      "text": "A controller in the field stops responding. Nothing crashed, there is no core dump, and the watchdog is about to reboot it."
+      "text": "A controller on an overnight test stops responding. Nothing crashed, there is no core dump, and the watchdog is about to reboot it."
     },
     {
       "id": "pidin",
@@ -21,7 +21,7 @@
     {
       "id": "mutex",
       "cast": "mutex",
-      "text": "The kernel does not say who owns a mutex, so blockmap reads the owner from the waiting process's memory. Two threads took the same locks in opposite order, and main is stuck behind them through a join."
+      "text": "A blocked thread's status does not say who owns the mutex, so blockmap reads the owner from the waiting process's memory. Two threads took the same locks in opposite order, and main is stuck behind them through a join."
     },
     {
       "id": "inversion-card",
@@ -55,7 +55,8 @@
     {
       "id": "recorder",
       "cast": "recorder",
-      "text": "On a deployed system, run it as a flight recorder. It watches quietly, and the moment a new deadlock appears, it saves the snapshot once. Later, on any computer, the saved file tells the whole story."
+      "text": "On a long soak test, run it as a flight recorder. QNX's /proc file system is for debugging, not production, and so is this. It watches quietly, and the moment a new deadlock appears, it saves the snapshot once. Later, on any computer, the saved file tells the whole story.",
+      "speak": "On a long soak test, run it as a flight recorder. Q N X's proc file system is for debugging, not production, and so is this. It watches quietly, and the moment a new deadlock appears, it saves the snapshot once. Later, on any computer, the saved file tells the whole story."
     },
     {
       "id": "system",

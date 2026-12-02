@@ -70,18 +70,18 @@ since the last refresh. With `-o DIR` it runs quietly instead and saves the snap
 report once for each new incident.
 
 ## Facts measured on QNX 8.0 rather than taken from the documentation
-- `last_chid` reads -1 (deprecated).
+- `last_chid` reads -1 (the header marks it deprecated; the Programmer's Guide still lists it).
 - `blocked.sync.id` is the address of the mutex's `__owner` word, 4 bytes into the struct.
 - `__owner` = waiters flag (bit 31), owner pid & 0x7fff (bits 16-30), owner tid (bits 0-15);
   `demos/probe_owner.c` shows it, and it matches pidin. The layout is undocumented, so every
   run re-checks it first (`bm_owner_selfcheck` in `src/source_qnx.c`, shown by `blockmap -c`):
   owners are reported only if blockmap decodes its own test mutex correctly.
-- `nsec_since_block` is filled in.
+- `nsec_since_block` is filled in (the Programmer's Guide says it is always 0).
 - QNX 8.0 does not boot on QEMU's default x86 CPU model; `-cpu max` or KVM works.
 
 ## Tests
 - `tests/test_blockmap.c`: the analysis on hand-written and real-system snapshot shapes
-  (93 checks, sanitizers on).
+  (111 checks, sanitizers on).
 - `tests/cli.sh`: exit codes, text, DOT, JSON, wrapping, the recorder.
 - On QNX: `tools/demo.sh` runs the five demo programs in `demos/` (deadlock, mutex, inversion,
   bottleneck, busy system), plus the same inversion with inheritance on, which must report

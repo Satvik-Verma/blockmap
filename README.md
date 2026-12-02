@@ -16,6 +16,13 @@ DEADLOCK: 2 threads can never run again
 Real output from QNX SDP 8.0 on an x86_64 QEMU image; every scenario is in
 [docs/qnx-run.txt](docs/qnx-run.txt), unedited.
 
+**Where to use it, and QNX's own caution.** blockmap reads the `/proc` filesystem. QNX's
+[8.0 page on it](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.prog/topic/process_proc_filesystem.html)
+says it is "intended for gathering information or controlling processes while debugging" and
+that "you should not use it in production systems to control or monitor the behavior of
+processes and threads". So blockmap is a debugging tool: for the bench, long soak tests and test
+rigs. It is not meant to ship or run in a production system.
+
 ## What it finds
 | Finding | Example from the demos |
 |---|---|
@@ -30,7 +37,7 @@ Exit status 1 when a deadlock or priority inversion is found, so it can run in a
 
 **Flight recorder:** `blockmap -w 2 -o /data/hangs` watches quietly and saves the snapshot and
 report once for each new deadlock or inversion (it creates the folder, and refuses to start if
-it cannot write there), so a hang in the field leaves evidence that
+it cannot write there), so a hang on an unattended soak test leaves evidence that
 `blockmap -f` can analyse later on any computer.
 
 **Tutorial:** [Find a deadlock on QNX 8.0 in QEMU, with no root on the host machine](docs/TUTORIAL.md).
@@ -60,18 +67,14 @@ the network (checked by `tests/test_view.py`). The page also opens on its own: d
 
 ## How this differs from QNX's own tools
 QNX has good tools for this, and blockmap does not replace them: `pidin`, and in the Momentics
-IDE the System Information views and the System Profiler. What was missing is a verdict that
-works where those cannot reach.
+IDE the System Information views and the System Profiler. What was missing is a verdict, in one command, that a test can run by itself.
 
-**The case it was built for.** A unit in the field freezes about once a week. The IDE's live
-views need the `qconn` agent on the target and an IP link from a host, and QNX's own `qconn`
-page says not to include it on systems deployed to customers, so nobody can attach when it
-happens. A kernel trace would mean running the instrumented kernel and capturing at the right
-moment. With blockmap, the unit runs `blockmap -w 2 -o /data/hangs` (one scan of about 190 threads takes under a tenth of a second,
-even on emulated QEMU). The next time
-it freezes, the snapshot and the report are saved the moment the cycle appears. A technician
-copies one small text file off the unit, and on a laptop, with no QNX target attached,
-`blockmap -f` names the cycle, the threads in it and how long each has waited.
+**The case it is for.** Picture a unit on a soak test that locks up about once a week, usually at night,
+with nobody at the IDE. With blockmap, the test starts `blockmap -w 2 -o /data/hangs` (one scan
+of about 190 threads takes under a tenth of a second, even on emulated QEMU). The next time it
+locks up, the snapshot and the report are saved once the cycle is seen, at the next look. In
+the morning you copy one small text file off the unit, and on a laptop, with no QNX target
+attached, `blockmap -f` names the cycle, the threads in it and how long each has waited.
 
 What is different, point by point:
 - **pidin** lists each thread's state and what it is blocked on (a process, a channel, a mutex
@@ -79,16 +82,17 @@ What is different, point by point:
   message passing, mutexes and joins, and names the cycle, the inversion or the bottleneck.
   Its mutex owners match pidin's (checked in [docs/qnx-run.txt](docs/qnx-run.txt)).
 - **Momentics IDE, System Information** shows threads and what each is "Blocked on" (Process
-  Information view), live from the target through the `qconn` agent over IP. The 8.0 IDE
-  guide describes reading those views to spot deadlocks, not an automatic cycle check, and the
-  `qconn` page warns not to include it on systems deployed to customers. blockmap is one
-  binary on the target: no IDE, no host connection, no agent; it works over a serial console.
-- **Momentics IDE, System Profiler** finds priority inversions in a kernel event trace (the
-  instrumented kernel plus a capture), by reading the timeline as the 8.0 guide's "Detecting
-  priority inversion" walks through. That shows timing history, which blockmap does not have.
-  blockmap flags an inversion that exists at the moment it looks, with no trace and no
-  instrumented kernel, and is meant to be the first look, with System Profiler for the why.
-- What only blockmap adds: an exit status for test rigs and CI (`1` on a deadlock or
+  Information view), live from the target through the `qconn` agent. QNX's 8.0 page calls that
+  view handy for detecting deadlock; it describes a table of threads you read, not an automatic
+  cycle check. blockmap runs on the target by itself, with no IDE session and no host
+  connection; it works over a serial console.
+- **Momentics IDE, System Profiler** finds priority inversions in a kernel event trace, by
+  reading the timeline as the 8.0 guide's "Detecting priority inversion" walks through. The
+  kernel QNX 8.0 ships is already instrumented for this; you capture a trace and read it. It
+  shows timing history, which blockmap does not have. blockmap flags an inversion that exists at
+  the moment it looks, with no capture, and is meant to be the first look, with System Profiler
+  for the why.
+- What blockmap adds: an exit status for test rigs and CI (`1` on a deadlock or
   inversion), JSON output, a flight recorder that saves each new incident for later, and
   analysis of a saved snapshot on any computer.
 
@@ -116,12 +120,17 @@ process and mutex owners. `blockmap -c` checks the mutex-owner decoding on the r
 ## How it works
 It reads every thread's state through `/proc/<pid>/ctl` (`DCMD_PROC_TIDSTATUS`), builds a
 wait-for graph and looks for sets of threads that nothing outside the set can release.
-Mutex owners are not in the documented thread status, so blockmap decodes the mutex's owner
+Mutex owners are not in the documented thread status (it gives the mutex's address), so blockmap decodes the mutex's owner
 word, a layout QNX does not document (the same owner pidin prints). Before trusting it,
 blockmap checks it on the running system: it blocks one of its own threads on a mutex another
 of its threads holds, and reads it back through the same path it uses for every process. If
 the decoded owner is not the holder, owners are left unknown and blockmap says so;
 message-passing and join chains do not depend on it.
+The state is read process by process, not in one atomic snapshot (pidin's page says the same of
+pidin), so a busy system can change while it is read; a deadlock does not. Blocked times come
+from `nsec_since_block`, which the 8.0 Programmer's Guide calls unsupported and always 0, but
+which is filled in on the 8.0 image we measured and described in `<sys/debug.h>`.
+
 Diagram, algorithms and what was measured on QNX 8.0 rather than taken from the docs:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design notes: [DESIGN.md](DESIGN.md).
 
