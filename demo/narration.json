@@ -1,25 +1,22 @@
 {
   "voice": "af_heart",
   "speed": 1.0,
-  "note": "Kokoro preset voice af_heart (synthetic; not a clone of any real person). Every terminal shot is an unedited recording from tools/rec.py.",
+  "note": "Kokoro preset voice af_heart (synthetic; not a clone of any real person). Every terminal shot is an unedited recording from tools/rec.py; the visual-view shots are screen recordings of tools/blockmap-view.py showing the same QNX 8.0 image live.",
   "scenes": [
     {
-      "id": "title",
-      "card": [
-        "blockmap",
-        "who is blocked on whom, on QNX 8.0"
-      ],
-      "text": "This is blockmap. It tells you who is blocked on whom, on a running QNX system."
+      "id": "opening",
+      "clip": "opening.mp4",
+      "text": "A controller in the field stops responding. Nothing crashed, there is no core dump, and the watchdog is about to reboot it."
     },
     {
       "id": "pidin",
       "cast": "pidin",
-      "text": "A controller in the field stops responding. Nothing crashed, there is no core dump, and the watchdog is about to reboot it. The question is: who is waiting for whom? pidin answers one thread at a time, and you follow the chain by hand."
+      "text": "The question is: who is waiting for whom? pidin answers one thread at a time, and you follow the chain by hand."
     },
     {
       "id": "deadlock",
       "cast": "deadlock",
-      "text": "blockmap follows it for you. It reads every thread through the proc file system, builds a wait-for graph, and names the problem. Two servers that call each other: neither can ever run again."
+      "text": "This is blockmap. It reads every thread through the proc file system, builds a wait-for graph, and names the problem. Two servers that call each other: neither can ever run again."
     },
     {
       "id": "mutex",
@@ -27,24 +24,33 @@
       "text": "The kernel does not say who owns a mutex, so blockmap reads the owner from the waiting process's memory. Two threads took the same locks in opposite order, and main is stuck behind them through a join."
     },
     {
+      "id": "inversion-card",
+      "clip": "inversion.mp4",
+      "text": "Priority inversion. A priority fifty control thread waits on a server running at ten, while a priority thirty logger takes the CPU."
+    },
+    {
       "id": "inversion",
       "cast": "inversion",
-      "text": "Priority inversion. A priority fifty control thread waits on a server running at ten, over a fixed priority channel, while a priority thirty logger takes the CPU. blockmap flags it, and says that the server thread was inferred."
+      "text": "blockmap flags it, names the three threads, and says that the server thread was inferred."
     },
     {
-      "id": "inherit",
-      "cast": "inherit",
-      "text": "The same program with priority inheritance on: the server runs at fifty, and blockmap finds nothing wrong."
+      "id": "view-deadlock",
+      "clip": "view.mp4",
+      "shot": "view-deadlock",
+      "text": "There is also a visual view. A small helper on your computer runs blockmap on the target over SSH and draws the wait-for graph in a browser, live. Start the two servers, and the cycle appears in red. Click a thread to follow its chain.",
+      "speak": "There is also a visual view. A small helper on your computer runs blockmap on the target over S S H, and draws the wait-for graph in a browser, live. Start the two servers, and the cycle appears in red. Click a thread to follow its chain."
     },
     {
-      "id": "live",
-      "cast": "live",
-      "text": "Live, it redraws every second, longest waits first, and marks what is new. Here a slow storage server builds a queue."
+      "id": "view-inversion",
+      "clip": "view.mp4",
+      "shot": "view-inversion",
+      "text": "The inversion as a picture: the control thread, the server it is stuck behind, and the logger that has the CPU."
     },
     {
-      "id": "stress",
-      "cast": "stress",
-      "text": "On a busy system: twenty four pipeline stages, thirty six client threads, one hidden cycle. blockmap reports exactly the nine stuck threads, tells them apart from traffic that is slow but moving, and takes six hundredths of a second."
+      "id": "view-stress",
+      "clip": "view.mp4",
+      "shot": "view-stress",
+      "text": "On a busy system of nearly two hundred threads, it finds the one hidden cycle, and shows only the problem: nine threads that can never run again, apart from traffic that is slow but moving."
     },
     {
       "id": "recorder",
@@ -57,13 +63,9 @@
       "text": "On a healthy system it stays quiet and exits with status zero; with a deadlock, status one. With minus j it prints JSON, so it can guard a test rig."
     },
     {
-      "id": "end",
-      "card": [
-        "blockmap",
-        "C11 for QNX SDP 8.0  \u00b7  builds for x86_64 and aarch64  \u00b7  Apache-2.0",
-        "Recorded on a QNX 8.0 image (x86_64, QEMU)",
-        "Narration is AI-generated"
-      ],
+      "id": "closing",
+      "clip": "closing.mp4",
+      "footer": "Recorded on a QNX 8.0 image (x86_64, QEMU)  ·  Narration is AI-generated",
       "text": "blockmap. Plain C for QNX SDP 8.0, built for x86 and ARM, open source under Apache 2.0.",
       "speak": "blockmap. Plain C for QNX S D P eight, built for x86 and ARM, open source under Apache two point oh."
     }

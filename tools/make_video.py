@@ -3,6 +3,7 @@
 voice-over (demo/narration.json). Each scene lasts as long as the longer of its narration and
 its recording; the recording plays with its real timing and then holds its last screen.
 Run with a Python that has pyte and Pillow:  ~/.local/opt/video-venv/bin/python tools/make_video.py
+Scenes are terminal recordings (cast), video clips or named slices of one (demo/clips), or text cards.
 Output: demo/out/blockmap-demo.mp4 (1920x1080, 30 fps) and demo/out/captions.srt.
 """
 import hashlib, json, os, subprocess, sys, wave
@@ -110,6 +111,55 @@ def draw_terminal(img, term, title):
                 fill=(88, 166, 255))
 
 
+CLIPS = os.path.join(DEMO, "clips")
+CW, CH, CY = 1664, 936, 0            # a clip is drawn at this size near the top, so captions get their own strip
+
+
+def probe(path):
+    return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                                capture_output=True, text=True, check=True).stdout)
+
+
+def clip_span(sc):
+    """(file, start, length) of a clip scene; a 'shot' is a named slice from <clip>.shots.json."""
+    path = os.path.join(CLIPS, sc["clip"])
+    if "shot" not in sc:
+        return path, 0.0, probe(path)
+    marks = json.load(open(os.path.splitext(path)[0] + ".shots.json"))
+    i = next(k for k, m in enumerate(marks) if m["name"] == sc["shot"])
+    start = max(0.0, marks[i]["t"])
+    return path, start, marks[i + 1]["t"] - start
+
+
+class Clip:
+    """Frames of a video slice, scaled; holds the last frame when the slice runs out."""
+    def __init__(self, sc):
+        path, start, length = clip_span(sc)
+        self.p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", path,
+                                   "-vf", f"fps={FPS},scale={CW}:{CH}:flags=lanczos", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                  stdout=subprocess.PIPE)
+        self.last, self.n = None, 0
+
+    def next(self):
+        buf = self.p.stdout.read(CW * CH * 3) if self.p else b""
+        if len(buf) == CW * CH * 3:
+            self.last = Image.frombytes("RGB", (CW, CH), buf)
+            self.n += 1
+            return True
+        if self.p:
+            self.p.stdout.close(); self.p.wait(); self.p = None
+        return False
+
+
+def draw_clip(clip, footer):
+    edge = clip.last.getpixel((2, 2))             # the clip's own background colour, so no frame shows around it
+    img = Image.new("RGB", (W, H), edge)
+    img.paste(clip.last, ((W - CW) // 2, CY))
+    if footer:
+        ImageDraw.Draw(img).text((W / 2, CY + CH - 46), footer, fill=DIM, font=ImageFont.truetype(SANS, 26), anchor="mm")
+    return img
+
+
 def draw_card(img, lines):
     d = ImageDraw.Draw(img)
     big = ImageFont.truetype(SANS_B, 120)
@@ -164,12 +214,14 @@ def main():
     plan, t = [], 0.0
     for sc in spec["scenes"]:
         wav, vdur = tts(sc.get("speak", sc["text"]), spec["voice"], spec["speed"])
-        cdur = load_cast(sc["cast"])[1][-1][0] if "cast" in sc else 0
+        cdur = load_cast(sc["cast"])[1][-1][0] if "cast" in sc else clip_span(sc)[2] if "clip" in sc else 0
         dur = max(LEAD + vdur, cdur) + TAIL
         plan.append(dict(sc, wav=wav, vdur=vdur, start=t, dur=dur))
         t += dur
     total = t
     print(f"{len(plan)} scenes, {total:.1f} s")
+    for p in plan:
+        print(f"  {int(p['start']) // 60}:{int(p['start']) % 60:02d}  {p['id']}")
 
     # Audio: each voice clip placed at its scene start + LEAD.
     inputs, filt = [], []
@@ -199,6 +251,7 @@ def main():
     frames = 0
     for p in plan:
         term = Term(p["cast"]) if "cast" in p else None
+        clip = Clip(p) if "clip" in p else None
         title = term.head["title"].replace("blockmap demo: ", "root@blockmap · ") if term else ""
         caps = caption_chunks(p["text"], p["vdur"])
         last_key, last_img = None, None
@@ -209,10 +262,14 @@ def main():
                 term.advance(lt)
             cap = next((c for a, b, c in caps if a <= lt - LEAD < b), "")
             blink = (fi // 15) % 2
-            key = (term.i if term else -1, cap, blink)
+            if clip:
+                clip.next()
+            key = (term.i if term else clip.n if clip else -1, cap, blink)
             if key != last_key:
-                img = Image.new("RGB", (W, H), BG)
-                if term:
+                img = draw_clip(clip, p.get("footer")) if clip else Image.new("RGB", (W, H), BG)
+                if clip:
+                    pass
+                elif term:
                     draw_terminal(img, term, title)
                     if not blink:
                         pass
