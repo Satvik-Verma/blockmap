@@ -32,7 +32,7 @@ start)
     [ -w /dev/kvm ] && ACCEL=(--enable-kvm --cpu host)
     cd "$VM_DIR"
     LD_LIBRARY_PATH="${LIBS:-${LD_LIBRARY_PATH:-}}" "$QEMU" "${DATA[@]}" -smp 2 "${ACCEL[@]}" -m 1G \
-        -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
+        -drive file=output/disk-qemu,format=raw,if=ide,id=drv0 \
         -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$PORT-:22" -device virtio-net-pci,netdev=net0,romfile= \
         -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
         -kernel output/ifs.bin -display none -serial "file:$VM_DIR/serial.log" -monitor none \
